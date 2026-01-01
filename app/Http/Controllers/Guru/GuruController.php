@@ -20,7 +20,7 @@ class GuruController extends Controller
 
             // Jumlah turnamen aktif (status = ongoing)
             'turnamenAktif' => DB::table('turnamen')
-                ->where('status', 'Sedang Berlangsung')
+                ->where('status', 'Sedang berlangsung')
                 ->count(),
 
             // Daftar turnamen terbaru (limit 5)

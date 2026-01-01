@@ -89,17 +89,17 @@
 
                 <div class="flex items-center my-6 opacity-0 animate-fadeIn delay-500" style="animation-fill-mode: forwards;">
                     <div class="flex-grow border-t border-slate-700"></div>
-                    <span class="px-4 text-slate-500 text-sm">ATAU</span>
+                    {{-- <span class="px-4 text-slate-500 text-sm">ATAU</span> --}}
                     <div class="flex-grow border-t border-slate-700"></div>
                 </div>
 
-                <div class="text-center opacity-0 animate-fadeIn delay-600" style="animation-fill-mode: forwards;">
+                {{-- <div class="text-center opacity-0 animate-fadeIn delay-600" style="animation-fill-mode: forwards;">
                     <a href="{{ route('google.redirect') }}" 
                        class="inline-flex items-center justify-center bg-slate-800 border border-slate-700 w-full px-4 py-2.5 rounded-lg text-sm text-slate-300 hover:bg-slate-700 transition transform hover:scale-105 duration-300">
                         <img src="https://www.svgrepo.com/show/355037/google.svg" alt="Google" class="w-5 h-5 mr-3">
                         Login dengan Google
                     </a>
-                </div>
+                </div> --}}
             </form>
 
              <p class="text-center text-sm text-slate-400 mt-6">

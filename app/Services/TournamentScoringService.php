@@ -19,54 +19,69 @@ class TournamentScoringService
      */
     public static function calculateParticipantScore(int $id_peserta, int $id_turnamen): float
     {
-        // ambil jumlah answered & correct dari tabel turnamen_jawaban_peserta
+        // =========================
+        // Ambil agregat jawaban
+        // =========================
         $agg = DB::table('turnamen_jawaban_peserta')
             ->where('id_peserta', $id_peserta)
-            ->selectRaw('COUNT(*) as answered, SUM(is_correct) as correct, MAX(answered_at) as last_answered')
+            ->selectRaw('
+                COUNT(*) as answered,
+                SUM(is_correct) as correct,
+                MAX(answered_at) as last_answered
+            ')
             ->first();
 
         $answered = (int) ($agg->answered ?? 0);
         $correct  = (int) ($agg->correct ?? 0);
 
-        // base score
-        $base_score = $correct * 10;
+        // =========================
+        // Base score
+        // =========================
+        $baseScore = $correct * 10;
 
-        // accuracy bonus guard division by zero
-        $accuracy_bonus = 0.0;
+        // =========================
+        // Accuracy bonus
+        // =========================
+        $accuracyBonus = 0.0;
         if ($answered > 0) {
-            $accuracy = $correct / $answered;
-            $accuracy_bonus = $accuracy * 20;
+            $accuracyBonus = ($correct / $answered) * 20;
         }
 
-        // speed bonus
-        $turnamen = DB::table('turnamen')->where('id_turnamen', $id_turnamen)->first();
-        $remaining_ratio = 0.0;
+        // =========================
+        // Speed bonus (PAKAI start_time & end_time)
+        // =========================
+        $speedBonus = 0.0;
 
-        if ($turnamen && $turnamen->durasi_pengerjaan) {
-            $total_minutes = (int) $turnamen->durasi_pengerjaan;
+        $turnamen = DB::table('turnamen')
+            ->where('id_turnamen', $id_turnamen)
+            ->select('start_time', 'end_time')
+            ->first();
 
-            // waktu start = tanggal_pelaksanaan (jika disimpan) atau start_time
-            $startTime = $turnamen->tanggal_pelaksanaan ?? $turnamen->start_time ?? null;
-            if ($startTime && $agg->last_answered) {
-                $lastAnswered = Carbon::parse($agg->last_answered);
-                $start = Carbon::parse($startTime);
-                $elapsedMinutes = max(0, $start->diffInSeconds($lastAnswered) / 60.0);
-                $remaining = max(0, $total_minutes - $elapsedMinutes);
-                $remaining_ratio = ($total_minutes > 0) ? ($remaining / $total_minutes) : 0.0;
-            } else if ($turnamen->end_time && $agg->last_answered) {
-                // fallback: hitung remaining = end_time - last_answered
-                $end = Carbon::parse($turnamen->end_time);
-                $lastAnswered = Carbon::parse($agg->last_answered);
-                $remainingSeconds = max(0, $end->diffInSeconds($lastAnswered));
-                $remaining_ratio = ($total_minutes * 60 > 0) ? ($remainingSeconds / ($total_minutes * 60)) : 0.0;
-            }
+        if (
+            $turnamen &&
+            $turnamen->start_time &&
+            $turnamen->end_time &&
+            $agg->last_answered
+        ) {
+            $start = Carbon::parse($turnamen->start_time);
+            $end   = Carbon::parse($turnamen->end_time);
+            $last  = Carbon::parse($agg->last_answered);
+
+            $totalSeconds = max(1, $start->diffInSeconds($end));
+            $remainingSeconds = max(0, $end->diffInSeconds($last));
+
+            $remainingRatio = $remainingSeconds / $totalSeconds;
+            $speedBonus = $remainingRatio * 20;
         }
 
-        $speed_bonus = $remaining_ratio * 20;
+        // =========================
+        // Total score
+        // =========================
+        $total = $baseScore + $accuracyBonus + $speedBonus;
 
-        $total = $base_score + $accuracy_bonus + $speed_bonus;
         return round($total, 2);
     }
+
 
     /**
      * Hitung skor tim: rata-rata skor anggota (jika peserta adalah tim,

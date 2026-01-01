@@ -5,91 +5,232 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use App\Models\Pengguna; 
+use App\Models\Pengguna;
+use App\Services\TournamentScoringService;
 use Carbon\Carbon;
 
 class SiswaTournamentController extends Controller
 {
     public function join(Request $req)
     {
-        // Terima kode dari form (bisa bernama 'kode', 'code', 'kode_room' atau 'roomCode')
-        $kode = $req->input('kode') ?? $req->input('code') ?? $req->input('kode_room') ?? $req->input('roomCode');
+        // =========================
+        // Ambil kode room
+        // =========================
+        $kode = $req->input('kode')
+            ?? $req->input('code')
+            ?? $req->input('kode_room')
+            ?? $req->input('roomCode');
 
-        if (empty($kode)) {
+        if (!$kode) {
             return response()->json(['message' => 'Kode turnamen harus diisi.'], 422);
         }
 
-        // Pastikan user terautentikasi via session
-        $penggunaId = session('pengguna_id');
-        if (!$penggunaId) {
+        // =========================
+        // Validasi session
+        // =========================
+        $userId = session('pengguna_id');
+        if (!$userId) {
             return response()->json(['message' => 'Sesi tidak valid. Silakan login.'], 401);
         }
 
-        // Cari turnamen berdasarkan kode_room
-        $turnamen = DB::table('turnamen')->where('kode_room', $kode)->first();
+        // =========================
+        // Ambil turnamen
+        // =========================
+        $turnamen = DB::table('turnamen')
+            ->where('kode_room', $kode)
+            ->first();
+
         if (!$turnamen) {
-            return response()->json(['message' => 'Turnamen tidak ditemukan untuk kode tersebut.'], 404);
+            return response()->json(['message' => 'Turnamen tidak ditemukan.'], 404);
         }
 
-        // Cek status (hanya boleh bergabung saat Menunggu)
-        if (strtolower(trim($turnamen->status ?? '')) !== 'menunggu') {
+        if (strtolower($turnamen->status) !== 'menunggu') {
             return response()->json(['message' => 'Turnamen tidak bisa diikuti saat ini.'], 403);
         }
 
-        // Cek level minimal yang diperlukan (bandingkan berdasarkan nomor_level di tabel `level`)
-        $levelMinimal = 2;
-        if ($levelMinimal > 0) {
-            // Cek apakah user sudah menyelesaikan level minimal: join ke tabel `level` dan bandingkan `nomor_level`
-            $userLevel = DB::table('progreslevelpengguna')
-                ->join('level', 'progreslevelpengguna.id_level', '=', 'level.id_level')
-                ->where('progreslevelpengguna.id_pengguna', $penggunaId)
-                ->where('level.nomor_level', '>=', $levelMinimal)
-                ->exists();
+        // =========================
+        // MODE SOLO
+        // =========================
+        if ($turnamen->mode === 'solo') {
 
-            // Jika tidak ada record langsung, periksa level tertinggi (nomor_level) yang telah diselesaikan
-            if (!$userLevel) {
-                $maxLevelCompleted = DB::table('progreslevelpengguna')
-                    ->join('level', 'progreslevelpengguna.id_level', '=', 'level.id_level')
-                    ->where('progreslevelpengguna.id_pengguna', $penggunaId)
-                    ->max('level.nomor_level');
+            DB::table('pesertaturnamen')->updateOrInsert(
+                [
+                    'id_turnamen' => $turnamen->id_turnamen,
+                    'id_pengguna' => $userId
+                ],
+                [
+                    'status' => 'waiting',
+                    'joined_at' => now(),
+                    'updated_at' => now()
+                ]
+            );
 
-                if (!$maxLevelCompleted || $maxLevelCompleted < $levelMinimal) {
-                    return response()->json([
-                        'message' => "Level Anda belum mencukupi. Turnamen ini memerlukan level minimal {$levelMinimal}."
-                    ], 403);
-                }
-            }
+            return response()->json([
+                'redirect_url' => route('tournament.lobby', ['kode' => $kode])
+            ]);
         }
 
-        // Cek kapasitas
-        $pesertaCount = DB::table('pesertaturnamen')->where('id_turnamen', $turnamen->id_turnamen)->count();
-        if (!is_null($turnamen->max_peserta) && $turnamen->max_peserta > 0 && $pesertaCount >= $turnamen->max_peserta) {
-            return response()->json(['message' => 'Turnamen sudah penuh.'], 409);
-        }
+        // =========================
+        // MODE TIM
+        // =========================
+        // ⚠️ PENTING:
+        // - TIDAK insert apa pun
+        // - Lobby yang menentukan: daftar tim / ruang tunggu
 
-        // Masukkan peserta (jika belum ada)
-        DB::table('pesertaturnamen')->updateOrInsert(
-            ['id_turnamen' => $turnamen->id_turnamen, 'id_pengguna' => $penggunaId],
-            ['joined_at' => Carbon::now()]
-        );
-
-        // Ambil data user
-        $user = DB::table('pengguna')->where('id_pengguna', $penggunaId)->first();
-
-        // Broadcast via Pusher
-        event(new \App\Events\SiswaJoinedTournament($turnamen->id_turnamen, [
-            'id' => $user->id_pengguna,
-            'username' => $user->username,
-            'avatar_url' => $user->avatar_url
-        ]));
-
-        // Kembalikan URL yang valid — gunakan nama route yang ada di routes/web.php: 'tournament.lobby'
-        // Gunakan URL langsung supaya tidak bergantung pada nama parameter rute ({code} vs {kode})
-        $lobbyUrl = route('tournament.lobby', ['kode' => $kode]);
         return response()->json([
-            'redirect_url' => $lobbyUrl
-        ], 200);
+            'redirect_url' => route('tournament.lobby', ['kode' => $kode])
+        ]);
     }
+
+
+
+
+    public function searchUser(Request $request, $id)
+    {
+        $userId = session('pengguna_id');
+        if (!$userId) {
+            return response()->json([], 401);
+        }
+        
+        $q = trim($request->query('q', ''));
+
+        // Ambil semua user yang SUDAH ikut turnamen ini (solo / tim)
+        $usedUserIds = DB::table('anggota_tim_turnamen')
+            ->join('tim_turnamen', 'tim_turnamen.id_tim', '=', 'anggota_tim_turnamen.id_tim')
+            ->where('tim_turnamen.id_turnamen', $id)
+            ->pluck('anggota_tim_turnamen.id_pengguna')
+            ->toArray();
+        // Tambahkan diri sendiri
+        $usedUserIds[] = $userId;
+
+        $users = DB::table('pengguna')
+            ->where('username', 'like', "%{$q}%")
+            ->where('role', '!=', 'teacher')
+            ->whereNotIn('id_pengguna', $usedUserIds)
+            ->limit(10)
+            ->select('id_pengguna as id', 'username', 'avatar_url')
+            ->get();
+        Log::info('search debug 2 users', [$users, strlen($q)]);
+
+        return response()->json($users);
+    }
+    public function registerTeam(Request $request, $id)
+    {
+        $userId = session('pengguna_id');
+        if (!$userId) {
+            return response()->json(['message' => 'Sesi tidak valid'], 401);
+        }
+
+        // =========================
+        // Ambil turnamen
+        // =========================
+        $turnamen = DB::table('turnamen')
+            ->where('id_turnamen', $id)
+            ->first();
+
+        if (!$turnamen || $turnamen->mode !== 'tim') {
+            return response()->json(['message' => 'Turnamen tidak valid'], 404);
+        }
+
+        if ($turnamen->status !== 'menunggu') {
+            return response()->json(['message' => 'Turnamen sudah dimulai'], 403);
+        }
+
+        // =========================
+        // Pastikan user BELUM di tim
+        // =========================
+        $alreadyInTeam = DB::table('anggota_tim_turnamen')
+            ->join('tim_turnamen', 'tim_turnamen.id_tim', '=', 'anggota_tim_turnamen.id_tim')
+            ->where('tim_turnamen.id_turnamen', $id)
+            ->where('anggota_tim_turnamen.id_pengguna', $userId)
+            ->exists();
+
+        if ($alreadyInTeam) {
+            return response()->json(['message' => 'Anda sudah terdaftar dalam tim'], 409);
+        }
+
+        // =========================
+        // Validasi request
+        // =========================
+        $request->validate([
+            'name' => 'required|string|max:50',
+            'members' => 'required|array|min:1',
+            'members.*' => 'integer'
+        ]);
+
+        $memberIds = array_unique($request->members);
+        $totalMembers = count($memberIds) + 1; // + ketua
+
+        if ($totalMembers < 2 || $totalMembers > $turnamen->max_team_members) {
+            return response()->json(['message' => 'Jumlah anggota tidak valid'], 422);
+        }
+
+        // =========================
+        // Validasi anggota tidak bentrok
+        // =========================
+        $conflict = DB::table('anggota_tim_turnamen')
+            ->join('tim_turnamen', 'tim_turnamen.id_tim', '=', 'anggota_tim_turnamen.id_tim')
+            ->where('tim_turnamen.id_turnamen', $id)
+            ->whereIn('anggota_tim_turnamen.id_pengguna', $memberIds)
+            ->exists();
+
+        if ($conflict) {
+            return response()->json(['message' => 'Salah satu anggota sudah masuk tim lain'], 409);
+        }
+
+        DB::transaction(function () use ($id, $userId, $request, $memberIds) {
+
+            // =========================
+            // 1. Buat tim
+            // =========================
+            $teamId = DB::table('tim_turnamen')->insertGetId([
+                'id_turnamen' => $id,
+                'nama_tim' => $request->name,
+                'id_ketua' => $userId,
+                'status' => 'menunggu',
+                'created_at' => now(),
+                'updated_at' => now()
+            ]);
+
+            // =========================
+            // 2. Masukkan ketua
+            // =========================
+            DB::table('anggota_tim_turnamen')->insert([
+                'id_tim' => $teamId,
+                'id_pengguna' => $userId,
+                'created_at' => now()
+            ]);
+
+            // =========================
+            // 3. Masukkan anggota
+            // =========================
+            foreach ($memberIds as $memberId) {
+                DB::table('anggota_tim_turnamen')->insert([
+                    'id_tim' => $teamId,
+                    'id_pengguna' => $memberId,
+                    'created_at' => now()
+                ]);
+            }
+
+            // =========================
+            // 4. DAFTARKAN TIM SEBAGAI PESERTA (INSERT!)
+            // =========================
+            DB::table('pesertaturnamen')->insert([
+                'id_turnamen' => $id,
+                'id_pengguna' => $userId, // KETUA
+                'team_id' => $teamId,
+                'tipe' => 'tim',
+                'status' => 'active',
+                'joined_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now()
+            ]);
+        });
+
+        return response()->json(['success' => true]);
+    }
+
+
 
     private function checkTournamentStatus($id)
     {
@@ -101,85 +242,114 @@ class SiswaTournamentController extends Controller
 
         $now = now();
 
-        // Jika turnamen berstatus "Berlangsung" dan waktu sudah habis
-        if ($turnamen->status === 'Berlangsung' && $turnamen->end_time && $now->gt($turnamen->end_time)) {
-            // Update status ke "Selesai"
+        // Jika turnamen berstatus "berlangsung" dan waktu sudah habis
+        if ($turnamen->status === 'berlangsung' && $turnamen->end_time && $now->gt($turnamen->end_time)) {
+            // Update status ke "selesai"
             DB::table('turnamen')->where('id_turnamen', $id)
-                ->update(['status' => 'Selesai']);
+                ->update(['status' => 'selesai']);
         }
         
-        // Jika turnamen berstatus "Menunggu" dan sudah waktunya mulai
-        if ($turnamen->status === 'Menunggu' && $turnamen->start_time && $now->gte($turnamen->start_time)) {
-            // Update status ke "Berlangsung"
+        // Jika turnamen berstatus "menunggu" dan sudah waktunya mulai
+        if ($turnamen->status === 'menunggu' && $turnamen->start_time && $now->gte($turnamen->start_time)) {
+            // Update status ke "berlangsung"
             DB::table('turnamen')->where('id_turnamen', $id)
-                ->update(['status' => 'Berlangsung']);
+                ->update(['status' => 'berlangsung']);
         }
     }
 
     public function startTournament($id)
     {
-        $turnamen = DB::table('turnamen')->where('id_turnamen', $id)->first();
-        
+        $userId = session('pengguna_id');
+
+        $turnamen = DB::table('turnamen')
+            ->where('id_turnamen', $id)
+            ->first();
+
         if (!$turnamen) {
             abort(404, 'Turnamen tidak ditemukan.');
         }
 
+        // =========================
+        // Validasi status turnamen
+        // =========================
+        if ($turnamen->status !== 'berlangsung') {
+            return redirect()
+                ->route('tournament.lobby', ['kode' => $turnamen->kode_room])
+                ->with('error', 'Turnamen belum dimulai atau sudah selesai.');
+        }
 
+        // =========================
+        // Validasi waktu
+        // =========================
         if ($turnamen->end_time && now()->gt($turnamen->end_time)) {
-            return redirect()->route('tournament.leaderboard', $id)
+            return redirect()
+                ->route('tournament.leaderboard', $id)
                 ->with('error', 'Waktu turnamen telah habis.');
         }
 
+        // =========================
+        // Tentukan isLeader
+        // =========================
+        $isLeader = true; // default utk solo
 
-        // Debug: Lihat status sebenarnya
-        // dd($turnamen->status, $turnamen->id_turnamen, $turnamen->mode); // Uncomment untuk debugging
+        if ($turnamen->mode === 'tim') {
 
-        // Izinkan akses jika status "Berlangsung" ATAU "Menunggu" (untuk testing)
-        if (strtolower(trim($turnamen->status ?? '')) !== 'berlangsung') {
-            // Untuk sementara, izinkan akses meskipun status bukan "Berlangsung"
-            // return redirect()->route('tournament.lobby', ['kode' => $turnamen->kode_room])
-            //     ->with('error', 'Turnamen belum dimulai atau sudah selesai.');
-            
-            // Atau tampilkan error JSON (sesuai pesan yang Anda lihat)
-            return response()->json(['message' => 'Turnamen sudah dimulai atau selesai.'], 403);
+            // Cari tim user ini
+            $team = DB::table('tim_turnamen')
+                ->join('anggota_tim_turnamen', 'anggota_tim_turnamen.id_tim', '=', 'tim_turnamen.id_tim')
+                ->where('tim_turnamen.id_turnamen', $id)
+                ->where('anggota_tim_turnamen.id_pengguna', $userId)
+                ->select('tim_turnamen.id_tim', 'tim_turnamen.id_ketua')
+                ->first();
+
+            if (!$team) {
+                return redirect()
+                    ->route('tournament.lobby', ['kode' => $turnamen->kode_room])
+                    ->with('error', 'Anda belum terdaftar dalam tim.');
+            }
+
+            $isLeader = ((int) $team->id_ketua === (int) $userId);
         }
 
-        // Ambil soal untuk turnamen
+        // =========================
+        // Ambil soal turnamen
+        // =========================
         $questionsRaw = DB::table('turnamen_pertanyaan')
             ->where('id_turnamen', $id)
             ->orderBy('id', 'asc')
             ->get();
 
         $questions = [];
+
         foreach ($questionsRaw as $q) {
             $choicesRaw = DB::table('turnamen_pilihan_jawaban')
                 ->where('id_pertanyaan_turnamen', $q->id)
                 ->orderBy('id_jawaban', 'asc')
                 ->get();
 
-            $choices = [];
-            foreach ($choicesRaw as $c) {
-                $choices[] = [
-                    'id_jawaban' => $c->id_jawaban,
-                    'teks_jawaban' => $c->teks_jawaban ?? ''
-                ];
+            if ($choicesRaw->isEmpty()) {
+                continue;
             }
 
-            if (count($choices) > 0) {
-                $questions[] = [
-                    'id' => $q->id,
-                    'teks_pertanyaan' => $q->teks_pertanyaan ?? '',
-                    'options' => $choices
-                ];
-            }
+            $questions[] = [
+                'id' => $q->id,
+                'teks_pertanyaan' => $q->teks_pertanyaan ?? '',
+                'options' => $choicesRaw->map(function ($c) {
+                    return [
+                        'id_jawaban' => $c->id_jawaban,
+                        'teks_jawaban' => $c->teks_jawaban ?? ''
+                    ];
+                })->toArray()
+            ];
         }
 
-        // dd($questionsf);
-
-        // Render gameplay blade
+        // =========================
+        // Render gameplay
+        // =========================
         return view('siswa.tournament_game', [
-            'turnamen' => $turnamen,
-            'questions' => $questions
+            'turnamen'  => $turnamen,
+            'questions' => $questions,
+            'isLeader'  => $isLeader
         ]);
     }
 
@@ -343,123 +513,170 @@ class SiswaTournamentController extends Controller
             return redirect()->route('login');
         }
 
+        // =========================
+        // Ambil turnamen
+        // =========================
         $turnamen = DB::table('turnamen')->where('id_turnamen', $id)->first();
         if (!$turnamen) {
             abort(404, 'Turnamen tidak ditemukan.');
         }
 
-        // Cek apakah user adalah peserta turnamen ini
-        $peserta = DB::table('pesertaturnamen')
-            ->where('id_turnamen', $id)
-            ->where('id_pengguna', $penggunaId)
-            ->first();
+        // =========================
+        // Ambil peserta (ROW pesertaturnamen)
+        // SOLO  -> by id_pengguna
+        // TIM   -> by team ketua
+        // =========================
+        if ($turnamen->mode === 'tim') {
 
-        if (!$peserta) {
-            return redirect()->route('home')->with('error', 'Anda bukan peserta turnamen ini.');
+            // cari tim user
+            $myTeamId = DB::table('anggota_tim_turnamen')
+                ->join('tim_turnamen', 'anggota_tim_turnamen.id_tim', '=', 'tim_turnamen.id_tim')
+                ->where('tim_turnamen.id_turnamen', $id)
+                ->where('anggota_tim_turnamen.id_pengguna', $penggunaId)
+                ->value('anggota_tim_turnamen.id_tim');
+
+            if (!$myTeamId) {
+                return redirect()->route('home')
+                    ->with('error', 'Anda bukan peserta turnamen ini.');
+            }
+
+            // peserta = row pesertaturnamen milik ketua tim
+            $peserta = DB::table('pesertaturnamen')
+                ->where('id_turnamen', $id)
+                ->where('team_id', $myTeamId)
+                ->first();
+
+        } else {
+            // MODE SOLO
+            $peserta = DB::table('pesertaturnamen')
+                ->where('id_turnamen', $id)
+                ->where('id_pengguna', $penggunaId)
+                ->first();
         }
 
-        // Ambil data user
-        $user = Pengguna::find($penggunaId);
+        if (!$peserta) {
+            return redirect()->route('home')
+                ->with('error', 'Anda bukan peserta turnamen ini.');
+        }
 
+        // =========================
         // Ambil total soal
+        // =========================
         $totalQuestions = DB::table('turnamen_pertanyaan')
             ->where('id_turnamen', $id)
             ->count();
 
-        // Ambil data jawaban user untuk detail
-        $userAnswers = DB::table('turnamen_jawaban_peserta')
+        // =========================
+        // Jawaban saya (selalu berdasarkan id_peserta ketua)
+        // =========================
+        $myAnswers = DB::table('turnamen_jawaban_peserta')
             ->where('id_peserta', $peserta->id_peserta)
             ->get();
 
-        $correctCount = $userAnswers->where('is_correct', 1)->count();
-        $answeredCount = $userAnswers->count();
-        $wrongCount = $answeredCount - $correctCount;
+        $myCorrect  = $myAnswers->where('is_correct', 1)->count();
+        $myAnswered = $myAnswers->count();
+        $myWrong    = $myAnswered - $myCorrect;
 
-        // Mode TIM: Ambil leaderboard per tim dari tim_turnamen
+        // =========================
+        // LEADERBOARD
+        // =========================
         if ($turnamen->mode === 'tim') {
+
+            // ===== MODE TIM =====
             $leaderboardRaw = DB::table('pesertaturnamen')
-                ->join('tim_turnamen', function($join) use ($id) {
-                    $join->on('pesertaturnamen.id_tim', '=', 'tim_turnamen.id_tim')
-                         ->where('tim_turnamen.id_turnamen', '=', $id);
-                })
+                ->join('tim_turnamen', 'pesertaturnamen.team_id', '=', 'tim_turnamen.id_tim')
                 ->where('pesertaturnamen.id_turnamen', $id)
-                ->where('pesertaturnamen.id_pengguna', null)  // Hanya ambil peserta tim (bukan individual)
                 ->select(
-                    'pesertaturnamen.*',
-                    'tim_turnamen.nama_tim as nama',
-                    DB::raw("NULL as avatar_url")
+                    'pesertaturnamen.id_peserta',
+                    'pesertaturnamen.team_id',
+                    'pesertaturnamen.skor_akhir',
+                    'pesertaturnamen.status',
+                    'pesertaturnamen.updated_at',
+                    'tim_turnamen.nama_tim as nama'
                 )
-                ->orderBy('pesertaturnamen.skor_akhir', 'desc')
-                ->orderBy('pesertaturnamen.updated_at', 'asc')
+                ->orderByDesc('pesertaturnamen.skor_akhir')
+                ->orderBy('pesertaturnamen.updated_at')
                 ->get();
+
         } else {
-            // Mode SOLO: Ambil leaderboard per individu
+
+            // ===== MODE SOLO =====
             $leaderboardRaw = DB::table('pesertaturnamen')
-                ->leftJoin('pengguna', 'pesertaturnamen.id_pengguna', '=', 'pengguna.id_pengguna')
+                ->join('pengguna', 'pesertaturnamen.id_pengguna', '=', 'pengguna.id_pengguna')
                 ->where('pesertaturnamen.id_turnamen', $id)
                 ->select(
-                    'pesertaturnamen.*',
+                    'pesertaturnamen.id_peserta',
+                    'pesertaturnamen.id_pengguna',
+                    'pesertaturnamen.skor_akhir',
+                    'pesertaturnamen.status',
+                    'pesertaturnamen.updated_at',
                     'pengguna.username as nama',
                     'pengguna.avatar_url'
                 )
-                ->orderBy('pesertaturnamen.skor_akhir', 'desc')
-                ->orderBy('pesertaturnamen.updated_at', 'asc')
+                ->orderByDesc('pesertaturnamen.skor_akhir')
+                ->orderBy('pesertaturnamen.updated_at')
                 ->get();
         }
 
-        // Hitung peringkat dan siapkan data leaderboard
+        // =========================
+        // PROSES RANKING
+        // =========================
         $leaderboard = [];
-        $currentRank = 1;
-        $previousScore = null;
+        $rank = 1;
+        $prevScore = null;
 
-        foreach ($leaderboardRaw as $index => $r) {
-            // Jika skor berbeda dengan peserta sebelumnya, update ranking
-            if ($previousScore !== null && $r->skor_akhir != $previousScore) {
-                $currentRank = $index + 1;
-            } elseif ($previousScore === null) {
-                $currentRank = 1;
+        foreach ($leaderboardRaw as $idx => $row) {
+
+            if ($prevScore !== null && $row->skor_akhir != $prevScore) {
+                $rank = $idx + 1;
             }
 
-            $previousScore = $r->skor_akhir;
+            $prevScore = $row->skor_akhir;
 
-            // Ambil data jawaban untuk peserta ini
-            $participantAnswers = DB::table('turnamen_jawaban_peserta')
-                ->where('id_peserta', $r->id_peserta)
+            // ambil jawaban peserta (selalu id_peserta ketua)
+            $answers = DB::table('turnamen_jawaban_peserta')
+                ->where('id_peserta', $row->id_peserta)
                 ->get();
 
-            $participantCorrect = $participantAnswers->where('is_correct', 1)->count();
-            $participantAnswered = $participantAnswers->count();
+            $correct  = $answers->where('is_correct', 1)->count();
+            $answered = $answers->count();
 
-            // Cek apakah ini data user saat ini (untuk solo: id_pengguna; untuk tim: id_tim)
-            $isMe = $turnamen->mode === 'tim' ? ($r->id_tim == $peserta->id_tim) : ($r->id_pengguna == $penggunaId);
+            // is_me
+            $isMe = false;
+            if ($turnamen->mode === 'tim') {
+                $isMe = ($row->team_id == $peserta->team_id);
+            } else {
+                $isMe = ($row->id_pengguna == $penggunaId);
+            }
 
             $leaderboard[] = [
-                'rank' => $currentRank,
-                'id' => $r->id_peserta,
-                'nama' => $r->nama ?? 'Tim Tidak Diketahui',
-                'kelas' => '-',
-                'avatar_url' => $r->avatar_url,
-                'skor' => $r->skor_akhir ?? 0,
-                'correct' => $participantCorrect,
-                'answered' => $participantAnswered,
-                'status' => $r->status ?? 'active',
-                'is_me' => $isMe,
+                'rank'      => $rank,
+                'nama'      => $row->nama,
+                'avatar'    => $row->avatar_url ?? null,
+                'skor'      => $row->skor_akhir ?? 0,
+                'correct'   => $correct,
+                'answered'  => $answered,
+                'status'    => $row->status,
+                'is_me'     => $isMe,
             ];
         }
 
+        // =========================
+        // RENDER VIEW
+        // =========================
         return view('siswa.tournament_leaderboard', [
-            'turnamen' => $turnamen,
-            'user' => $user,
-            'peserta' => $peserta,
-            'leaderboard' => $leaderboard,
-            'myRank' => collect($leaderboard)->where('is_me', true)->first()['rank'] ?? null,
-            'myScore' => $peserta->skor_akhir ?? 0,
-            'myCorrect' => $correctCount,
-            'myAnswered' => $answeredCount,
-            'myWrong' => $wrongCount,
-            'totalQuestions' => $totalQuestions,
+            'turnamen'        => $turnamen,
+            'leaderboard'     => $leaderboard,
+            'myRank'          => collect($leaderboard)->where('is_me', true)->first()['rank'] ?? null,
+            'myScore'         => $peserta->skor_akhir ?? 0,
+            'myCorrect'       => $myCorrect,
+            'myAnswered'      => $myAnswered,
+            'myWrong'         => $myWrong,
+            'totalQuestions'  => $totalQuestions,
         ]);
     }
+
+
 
     public function leaderboardStatus($id)
     {
@@ -561,271 +778,155 @@ class SiswaTournamentController extends Controller
             'myScore' => $myScore,
         ]);
     }
-
     public function lobby($kode)
     {
-        
-        
-        $user = Pengguna::find(session('pengguna_id'));
-        $turnamen = DB::table('turnamen')->where('kode_room', $kode)->first();
-        
-        if (!$turnamen) {
-            abort(404, 'Turnamen tidak ditemukan.');
-        }
+        $userId = session('pengguna_id');
+        if (!$userId) abort(401);
 
-        $peserta = DB::table('pesertaturnamen')
-            ->where('id_turnamen', $turnamen->id_turnamen)
-            ->where('id_pengguna', session('pengguna_id'))
+        $turnamen = DB::table('turnamen')
+            ->where('kode_room', $kode)
             ->first();
 
-        if (!$peserta) {
-            return redirect()->route('home')->with('error', 'Anda belum bergabung pada turnamen ini.');
-        }
+        if (!$turnamen) abort(404);
 
-
-
-        // --- Logika untuk SOLO ---
+        // =========================
+        // MODE SOLO
+        // =========================
         if ($turnamen->mode === 'solo') {
-            $participants = DB::table('pesertaturnamen')
-                ->join('pengguna', 'pesertaturnamen.id_pengguna', '=', 'pengguna.id_pengguna')
-                ->where('pesertaturnamen.id_turnamen', $turnamen->id_turnamen)
-                ->select('pengguna.username', 'pengguna.avatar_url')
-                ->get();
-
+            $initialParticipants = DB::table('pesertaturnamen')
+            ->join('pengguna', 'pesertaturnamen.id_pengguna', '=', 'pengguna.id_pengguna')
+            ->where('pesertaturnamen.id_turnamen', $turnamen->id_turnamen)
+            ->select(
+                'pengguna.id_pengguna as id',
+                'pengguna.username',
+                'pengguna.avatar_url'
+            )
+            ->orderBy('pesertaturnamen.joined_at', 'asc')
+            ->get();
             return view('siswa.tournament_lobby', [
                 'turnamen' => $turnamen,
-                'initialParticipants' => $participants,
-                'user' => $user,
-                'teams' => [] // Kirim array kosong
+                'mode' => 'solo',
+                'initialParticipants'=>$initialParticipants,
+                'needs_registration'=>false,
+                'team'=>null,
+                'maxMembers'=>$turnamen->max_peserta
             ]);
         }
 
-        // --- Logika BARU untuk TIM ---
+        // =========================
+        // MODE TIM
+        // =========================
 
-        // 1. Buat struktur tim kosong
-        $maxTeamSize = $turnamen->max_team_members ?? 4; // Ambil dari DB, default 4
-        // Hitung jumlah tim: max_peserta adalah hasil dari maxTeams × maxTeamMembers
-        // Jadi jumlah tim = max_peserta / max_team_members (tanpa ceil karena sudah pasti kelipatan)
-        $totalTeams = (int) ($turnamen->max_peserta / $maxTeamSize);
-        $teams = [];
-        for ($i = 1; $i <= $totalTeams; $i++) {
-            $teams[$i] = [
-                'id' => $i,
-                'name' => 'Team ' . $i,
-                'members' => array_fill(0, $maxTeamSize, null) // Buat slot kosong [null, null, null, null]
-            ];
-        }
-        // 2. Ambil semua peserta yang sudah ada di lobi ini
-        $participants = DB::table('pesertaturnamen')
-        ->join('pengguna', 'pesertaturnamen.id_pengguna', '=', 'pengguna.id_pengguna')
-        ->where('pesertaturnamen.id_turnamen', $turnamen->id_turnamen)
-        ->select('pengguna.id_pengguna', 'pengguna.username', 'pengguna.avatar_url', 'pesertaturnamen.id_tim', 'pesertaturnamen.slot_index')
-        ->get();
-        
-        // 3. Masukkan peserta ke slot tim mereka
-        foreach ($participants as $p) {
-            if ($p->id_tim !== null && $p->slot_index !== null) {
-                // Pastikan id_tim dan slot_index valid
-                if (isset($teams[$p->id_tim])) {
-                    // Update slot dengan data peserta (overwrite untuk sinkronisasi)
-                    $teams[$p->id_tim]['members'][$p->slot_index] = [
-                        'id' => $p->id_pengguna,
-                        'username' => $p->username,
-                        'avatar_url' => $p->avatar_url ?? null
-                    ];
-                }
-            }
-        }
+        // cek apakah user SUDAH tergabung di tim
+        $team = DB::table('tim_turnamen')
+            ->join('anggota_tim_turnamen', 'tim_turnamen.id_tim', '=', 'anggota_tim_turnamen.id_tim')
+            ->where('tim_turnamen.id_turnamen', $turnamen->id_turnamen)
+            ->where('anggota_tim_turnamen.id_pengguna', $userId)
+            ->select('tim_turnamen.*')
+            ->first();
 
-        // dd($teams);
         return view('siswa.tournament_lobby', [
             'turnamen' => $turnamen,
-            'initialParticipants' => [], // Kosongkan, kita pakai $teams
-            'user' => $user,
-            'teams' => array_values($teams) // Kirim sebagai array [ {tim1}, {tim2}, ... ]
+            'mode' => 'tim',
+
+            // 🔑 KUNCI UTAMA
+            // jika belum ada di anggota_tim_turnamen → daftar tim
+            'needs_registration' => $team ? false : true,
+
+            // null jika belum daftar
+            'team' => $team,
+
+            'maxMembers' => $turnamen->max_team_members,
         ]);
     }
 
+
+
+
+
     public function lobbyStatus($kode)
     {
-        
-        $turnamen = DB::table('turnamen')->where('kode_room', $kode)->first();
+        $turnamen = DB::table('turnamen')
+            ->where('kode_room', $kode)
+            ->first();
+
         if (!$turnamen) {
-            return response()->json(['status' => 'error', 'message' => 'Not Found'], 404);
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Not Found'
+            ], 404);
         }
-
-        $status = $turnamen->status ?? 'Menunggu';
-
-        // server time (untuk countdown)
-        $server_time = now()->toDateTimeString();
-        $start_time = $turnamen->start_time ?? $turnamen->tanggal_pelaksanaan ?? null;
-        $redirect_url = url('/tournament/start/' . $turnamen->id_turnamen);
+        // Log::info('lobby status', [$turnamen]);
 
         $response = [
-            'status' => $status,
-            'server_time' => $server_time,
-            'start_time' => $start_time ? (string)$start_time : null,
-            'redirect_url' => $redirect_url,
+            'status' => $turnamen->status,
+            'server_time' => now()->toIso8601String(),
+            'start_time' => $turnamen->start_time
+                ? Carbon::parse($turnamen->start_time)->toIso8601String()
+                : null,
+            'redirect_url' => url('/tournament/start/' . $turnamen->id_turnamen),
         ];
 
-        // Logika untuk mode solo
+        // ===============================
+        // MODE SOLO
+        // ===============================
         if ($turnamen->mode === 'solo') {
+
             $participants = DB::table('pesertaturnamen')
                 ->join('pengguna', 'pesertaturnamen.id_pengguna', '=', 'pengguna.id_pengguna')
                 ->where('pesertaturnamen.id_turnamen', $turnamen->id_turnamen)
                 ->select('pengguna.username', 'pengguna.avatar_url')
                 ->get();
+
             $response['participants'] = $participants;
-        } 
-        // Logika untuk mode tim
-        else {
-            $maxTeamSize = $turnamen->max_team_members ?? 4;
-            $totalTeams = (int) ($turnamen->max_peserta / $maxTeamSize);
-            
-            $teams = [];
-            for ($i = 1; $i <= $totalTeams; $i++) {
-                $teams[$i] = [
-                    'id' => $i,
-                    'name' => 'Team ' . $i,
-                    'members' => array_fill(0, $maxTeamSize, null)
+
+            return response()->json($response);
+        }
+
+        // ===============================
+        // MODE TIM
+        // ===============================
+        $teamsRaw = DB::table('tim_turnamen')
+            ->where('id_turnamen', $turnamen->id_turnamen)
+            ->get();
+
+        $maxMembers = (int) $turnamen->max_team_members;
+
+        $teams = [];
+        foreach ($teamsRaw as $team) {
+            $teams[$team->id_tim] = [
+                'id' => $team->id_tim,
+                'name' => $team->nama_tim,
+                'members' => array_fill(0, $maxMembers, null),
+            ];
+        }
+
+        $membersRaw = DB::table('anggota_tim_turnamen')
+            ->join('pengguna', 'anggota_tim_turnamen.id_pengguna', '=', 'pengguna.id_pengguna')
+            ->whereIn('anggota_tim_turnamen.id_tim', array_keys($teams))
+            ->select(
+                'anggota_tim_turnamen.id_tim',
+                'pengguna.id_pengguna',
+                'pengguna.username',
+                'pengguna.avatar_url'
+            )
+            ->get();
+
+        foreach ($membersRaw as $m) {
+            if (isset($teams[$m->id_tim]) && $m->slot_index !== null) {
+                $teams[$m->id_tim]['members'][$m->slot_index] = [
+                    'id' => $m->id_pengguna,
+                    'username' => $m->username,
+                    'avatar_url' => $m->avatar_url,
                 ];
             }
-
-            // Ambil peserta dan masukkan ke slot
-            $participants = DB::table('pesertaturnamen')
-                ->join('pengguna', 'pesertaturnamen.id_pengguna', '=', 'pengguna.id_pengguna')
-                ->where('pesertaturnamen.id_turnamen', $turnamen->id_turnamen)
-                ->select('pengguna.id_pengguna', 'pengguna.username', 'pengguna.avatar_url', 'pesertaturnamen.id_tim', 'pesertaturnamen.slot_index')
-                ->get();
-
-            foreach ($participants as $p) {
-                if ($p->id_tim !== null && $p->slot_index !== null && isset($teams[$p->id_tim])) {
-                    $teams[$p->id_tim]['members'][$p->slot_index] = [
-                        'id' => $p->id_pengguna,
-                        'username' => $p->username,
-                        'avatar_url' => $p->avatar_url ?? null
-                    ];
-                }
-            }
-
-            $response['teams'] = array_values($teams);
         }
+
+        $response['teams'] = array_values($teams);
 
         return response()->json($response);
-    }   
-
-    public function submitQuestion(Request $request, $id)
-    {
-        $userId = session('pengguna_id');
-
-        if (!$userId) {
-            return response()->json(['message' => 'Sesi tidak valid.'], 401);
-        }
-
-        $questionId = $request->input('id_pertanyaan_turnamen');
-        $chosen = $request->input('chosen_option');
-
-        if (!$questionId) {
-            return response()->json(['message' => 'id_pertanyaan_turnamen required'], 422);
-        }
-
-        // Ambil turnamen (ada mode: solo/tim)
-        $turnamen = DB::table('turnamen')->where('id_turnamen', $id)->first();
-        if (!$turnamen) {
-            return response()->json(['message' => 'Turnamen tidak ditemukan.'], 404);
-        }
-        $isSolo = ($turnamen->mode === 'solo');
-        if ($isSolo) {
-            $peserta = DB::table('pesertaturnamen')
-                ->where('id_turnamen', $id)
-                ->where('id_pengguna', $userId)
-                ->first();
-            if (!$peserta) {
-                $pesertaId = DB::table('pesertaturnamen')->insertGetId([
-                    'id_turnamen' => $id,
-                    'id_pengguna' => $userId,
-                    'team_id' => null,   // SOLO → tidak pakai tim
-                    'created_at' => now()
-                ]);
-
-                $peserta = DB::table('pesertaturnamen')->where('id_peserta', $pesertaId)->first();
-            }
-
-        }
-        else {
-            if (!Schema::hasTable('tim_anggota')) {
-                return response()->json(['message' => 'Mode tim tidak bisa digunakan karena tabel tim_anggota tidak ada.'], 500);
-            }
-
-            // Cek tim
-            $anggota = DB::table('tim_anggota')->where('id_pengguna', $userId)->first();
-            if (!$anggota) {
-                return response()->json(['message' => 'Anda belum berada di tim.'], 403);
-            }
-
-            // Cek peserta tim
-            $peserta = DB::table('pesertaturnamen')
-                ->where('id_turnamen', $id)
-                ->where('team_id', $anggota->team_id)
-                ->first();
-
-            if (!$peserta) {
-                return response()->json(['message' => 'Tim Anda tidak terdaftar dalam turnamen ini.'], 404);
-            }
-        }
-
-        $exists = DB::table('turnamen_jawaban_peserta')
-            ->where('id_peserta', $peserta->id_peserta)
-            ->where('id_pertanyaan_turnamen', $questionId)
-            ->first();
-
-        $isCorrect = 0;
-
-        if (!is_null($chosen)) {
-            $jaw = DB::table('turnamen_pilihan_jawaban')
-                ->where('id_pertanyaan_turnamen', $questionId)
-                ->where(function ($q) use ($chosen) {
-                    $q->where('id_jawaban', $chosen)
-                    ->orWhere('teks_jawaban', $chosen);
-                })
-                ->first();
-
-            if ($jaw && (int)$jaw->adalah_benar === 1) {
-                $isCorrect = 1;
-            }
-        }
-
-        $now = Carbon::now();
-
-        if ($exists) {
-            DB::table('turnamen_jawaban_peserta')->where('id', $exists->id)
-                ->update([
-                    'id_jawaban_dipilih' => $chosen,
-                    'is_correct' => $isCorrect,
-                    'answered_at' => $now
-                ]);
-            Log::info('Answer updated', [
-                'id_peserta' => $peserta->id_peserta,
-                'id_pertanyaan' => $questionId,
-                'is_correct' => $isCorrect
-            ]);
-        } else {
-            DB::table('turnamen_jawaban_peserta')->insert([
-                'id_peserta' => $peserta->id_peserta,
-                'id_pertanyaan_turnamen' => $questionId,
-                'id_jawaban_dipilih' => $chosen,
-                'is_correct' => $isCorrect,
-                'answered_at' => $now
-            ]);
-            Log::info('Answer inserted', [
-                'id_peserta' => $peserta->id_peserta,
-                'id_pertanyaan' => $questionId,
-                'is_correct' => $isCorrect
-            ]);
-        }
-
-        return response()->json(['success' => true, 'is_correct' => $isCorrect, 'peserta_id' => $peserta->id_peserta]);
     }
+
 
     public function moveTeam(Request $request, $kode)
     {
@@ -835,7 +936,7 @@ class SiswaTournamentController extends Controller
         }
 
         $turnamen = DB::table('turnamen')->where('kode_room', $kode)->first();
-        if (!$turnamen || $turnamen->status !== 'Menunggu') {
+        if (!$turnamen || $turnamen->status !== 'menunggu') {
             return response()->json(['message' => 'Turnamen tidak bisa digabungi.'], 403);
         }
 
@@ -1015,62 +1116,89 @@ class SiswaTournamentController extends Controller
 
     public function submitAll(Request $request, $id)
     {
-        // id = id_turnamen
         $userId = session('pengguna_id');
         if (!$userId) {
-            return response()->json(['message' => 'Sesi tidak valid.'], 401);
+            return response()->json(['message' => 'Sesi tidak valid'], 401);
         }
 
-        // temukan tim dan peserta
-        $anggota = DB::table('tim_anggota')->where('id_pengguna', $userId)->first();
-        if (!$anggota) {
-            // fallback: periksa pesertaturnamen untuk id_tim yang mungkin disimpan langsung di participant
-            $pFallback = DB::table('pesertaturnamen')
-                ->where('id_turnamen', $id)
-                ->where('id_pengguna', $userId)
-                ->first();
-
-            if ($pFallback && !is_null($pFallback->id_tim)) {
-                Log::warning('tim_anggota missing; falling back to pesertaturnamen for team id', [
-                    'user_id' => $userId,
-                    'turnamen_id' => $id,
-                    'fallback_id_tim' => $pFallback->id_tim,
-                    'context' => 'submitAll'
-                ]);
-                $anggota = (object)[ 'id_tim' => $pFallback->id_tim, 'id_pengguna' => $userId ];
-            } else {
-                return response()->json(['message' => 'Anda belum berada di tim.'], 403);
-            }
+        $answers = $request->input('answers');
+        if (!is_array($answers) || empty($answers)) {
+            return response()->json(['message' => 'Jawaban kosong'], 422);
         }
 
+        // Ambil peserta (ketua tim)
         $peserta = DB::table('pesertaturnamen')
             ->where('id_turnamen', $id)
-            ->where('team_id', $anggota->id_tim)
+            ->where('id_pengguna', $userId)
             ->first();
 
-        if (!$peserta) return response()->json(['message' => 'Peserta tim tidak ditemukan.'], 404);
+        if (!$peserta) {
+            return response()->json(['message' => 'Peserta tidak ditemukan'], 404);
+        }
+        
+        if ($peserta->status === 'finished') {
+            return response()->json(['message' => 'Sudah submit'], 409);
+        }
+        
+        $now = now();
+        Log::info("debug submitall", [$peserta]);
 
-        $now = Carbon::now();
+        DB::transaction(function () use ($answers, $peserta, $now) {
 
-        // tandai peserta selesai
+            foreach ($answers as $questionId => $answerId) {
+
+                // Ambil jawaban benar
+                $correct = DB::table('turnamen_pilihan_jawaban')
+                    ->where('id_jawaban', $answerId)
+                    ->value('adalah_benar');
+                DB::table('turnamen_jawaban_peserta')->insert([
+                    'id_peserta' => $peserta->id_peserta,
+                    'id_pertanyaan_turnamen' => $questionId,
+                    'id_jawaban_dipilih' => $answerId,
+                    'is_correct' => $correct ? 1 : 0,
+                    'answered_at' => $now,
+                ]);
+                
+            }
+            
+            DB::table('pesertaturnamen')
+                ->where('id_peserta', $peserta->id_peserta)
+                ->update([
+                    'status' => 'finished',
+                    'waktu_submit' => $now,
+                    'waktu_selesai' => $now,
+                    'updated_at' => $now,
+                ]);
+        });
+        
+        // BARU hitung skor
+        $score = TournamentScoringService::calculateParticipantScore(
+            $peserta->id_peserta,
+            $id
+        );
+
+        // masukkan bonus exp
+        if ($score > 10) {
+            DB::table('pesertaturnamen')
+                ->join('turnamen', 'pesertaturnamen.id_turnamen', '=', 'turnamen.id_turnamen')
+                ->where('pesertaturnamen.id_peserta', $peserta->id_peserta)
+                ->update([
+                    'pesertaturnamen.bonus_exp_didapat' => DB::raw('turnamen.bonus_exp'),
+                ]);
+        }
+
+        Log::info("debug submitall s", [$score]);
+
         DB::table('pesertaturnamen')
             ->where('id_peserta', $peserta->id_peserta)
-            ->update([
-                'status' => 'finished',
-                'waktu_selesai' => $now,
-                'waktu_submit' => $now,
-                'updated_at' => Carbon::now()
-            ]);
+            ->update(['skor_akhir' => $score]);
 
-        // hitung skor akhir (team)
-        $teamScore = \App\Services\TournamentScoringService::calculateTeamScore($anggota->id_tim, $id);
-
-        DB::table('pesertaturnamen')
-            ->where('id_peserta', $peserta->id_peserta)
-            ->update(['skor_akhir' => $teamScore]);
-
-        return response()->json(['success' => true, 'skor_akhir' => $teamScore]);
+        return response()->json([
+            'success' => true,
+            'skor_akhir' => $score
+        ]);
     }
+
 
     public function ajaxLeaderboard($id)
     {
@@ -1080,5 +1208,40 @@ class SiswaTournamentController extends Controller
             'leaderboard' => $leaderboard,
         ]);
     }
+
+    /**
+     * AJAX: cek status turnamen (dipakai lobby SOLO & TIM)
+     */
+    public function ajaxStatus($id)
+    {
+        $turnamen = DB::table('turnamen')
+            ->where('id_turnamen', $id)
+            ->first();
+
+        if (!$turnamen) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Turnamen tidak ditemukan'
+            ], 404);
+        }
+
+        return response()->json([
+            'id_turnamen' => $turnamen->id_turnamen,
+            'status'      => $turnamen->status, // menunggu | berlangsung | selesai
+            'mode'        => $turnamen->mode,
+            'server_time' => now()->toIso8601String(),
+            'start_time'  => $turnamen->start_time
+                ? Carbon::parse($turnamen->start_time)->toIso8601String()
+                : null,
+            'end_time'    => $turnamen->end_time
+                ? Carbon::parse($turnamen->end_time)->toIso8601String()
+                : null,
+            'redirect' => [
+                'game'        => url("/tournament/start/{$turnamen->id_turnamen}"),
+                'leaderboard' => url("/tournament/leaderboard/{$turnamen->id_turnamen}")
+            ]
+        ]);
+    }
+
 
 }

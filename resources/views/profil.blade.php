@@ -120,7 +120,7 @@
           <thead class="text-blue-300">
             <tr>
               <th class="p-2">Level</th>
-              <th class="p-2">EXP</th>
+              {{-- <th class="p-2">EXP</th> --}}
               <th class="p-2">Bintang</th>
             </tr>
           </thead>
@@ -128,8 +128,19 @@
             @foreach($riwayatLevel as $row)
               <tr class="border-t border-blue-300/30">
                 <td class="p-2">{{ optional($row->level)->nomor_level ?? $row->id_level }}</td>
-                <td class="p-2">{{ $row->exp }}</td>
-                <td class="p-2">{{ $row->bintang }}</td>
+                {{-- <td class="p-2">{{ $row->exp }}</td> --}}
+                <td class="p-2">
+                    <div class="flex gap-1">
+                        @for ($i = 1; $i <= 3; $i++)
+                            <svg xmlns="http://www.w3.org/2000/svg"
+                                viewBox="0 0 24 24"
+                                class="w-5 h-5 {{ $i <= $row->bintang ? 'text-yellow-400' : 'text-gray-500' }}"
+                                fill="currentColor">
+                                <path d="M12 2l2.9 6.6L22 9.2l-5 4.9 1.2 7L12 17.8 5.8 21.1 7 14.1 2 9.2l7.1-.6L12 2z"/>
+                            </svg>
+                        @endfor
+                    </div>
+                </td>
               </tr>
             @endforeach
           </tbody>
@@ -142,29 +153,39 @@
           <thead class="text-blue-300">
             <tr>
               <th class="p-2">Nama Turnamen</th>
-              <th class="p-2">Kode Room</th>
               <th class="p-2">Peringkat</th>
-              <th class="p-2">Bonus Exp</th>
+              <th class="p-2">Mode</th>
+              {{-- <th class="p-2">Bonus Exp</th> --}}
             </tr>
           </thead>
           <tbody>
-            @foreach($riwayatTurnamen as $p)
+          @foreach($riwayatTurnamen as $p)
               <tr class="border-t border-blue-300/30">
-                <td class="p-2 truncate">{{ optional($p->turnamen)->nama_turnamen ?? '-' }}</td>
-                <td class="p-2 truncate">{{ optional($p->turnamen)->kode_room ?? '-' }}</td>
-                <td class="p-2">
-                  @if(isset($p->peringkat) && $p->peringkat !== null)
-                    {{ $p->peringkat }} / {{ $p->total_participants ?? '-' }}
-                  @else
-                    -
-                  @endif
-                </td>
-                <td class="p-2 text-yellow-300 font-semibold">
-                  {{ number_format($p->bonus_exp_didapat ?? 0) }}
-                </td>
+                  <td class="p-2 truncate">
+                      {{ $p->nama_turnamen ?? '-' }}
+                  </td>
+
+                  <td class="p-2">
+                      @if(isset($p->peringkat))
+                          {{ $p->peringkat }} / {{ $p->total_participants }}
+                      @else
+                          -
+                      @endif
+                  </td>
+
+                  <td class="p-2 uppercase font-semibold">
+                      {{ $p->mode === 'tim' ? 'Tim' : 'Solo' }}
+                  </td>
+
+                  {{-- 
+                  <td class="p-2 text-yellow-300 font-semibold">
+                      {{ number_format($p->bonus_exp_didapat ?? 0) }}
+                  </td>
+                  --}}
               </tr>
-            @endforeach
+          @endforeach
           </tbody>
+
         </table>
       </div>
 

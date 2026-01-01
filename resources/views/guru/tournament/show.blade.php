@@ -68,9 +68,9 @@
     <div class="content">
 
         {{-- ====================================================== --}}
-        {{-- 1. TAMPILAN LOBI (JIKA STATUS "MENUNGGU") --}}
+        {{-- 1. TAMPILAN LOBI (JIKA STATUS "menunggu") --}}
         {{-- ====================================================== --}}
-        @if($tournament->status === 'Menunggu')
+        @if($tournament->status === 'menunggu')
         
             <div x-data="lobbyController()">
                 <div class="flex justify-between items-center mb-6">
@@ -123,7 +123,7 @@
                             
                             <div class="participant-list">
                                 <template x-if="participants.length === 0">
-                                    <p class="text-gray-400 text-center py-16">Menunggu siswa bergabung...</p>
+                                    <p class="text-gray-400 text-center py-16">menunggu siswa bergabung...</p>
                                 </template>
                                 
                                 <template x-for="participant in participants" :key="participant.id">
@@ -138,11 +138,11 @@
         {{-- ====================================================== --}}
         {{-- 2. TAMPILAN MONITOR (JIKA STATUS "BERLANGSUNG") --}}
         {{-- ====================================================== --}}
-        @elseif($tournament->status === 'Berlangsung')
+        @elseif($tournament->status === 'berlangsung')
         
             <div class="flex justify-between items-center mb-6">
                 <div>
-                    <h1 class="text-3xl font-bold text-green-400">Turnamen Berlangsung</h1>
+                    <h1 class="text-3xl font-bold text-green-400">Turnamen berlangsung</h1>
                     <p class="text-gray-400 text-xl">{{ $tournament->nama_turnamen }}</p>
                 </div>
                 <div id="countdown" class="text-xl font-bold text-cyan-400"></div>
@@ -150,7 +150,7 @@
             </div>
             
             <div class="box">
-                <h2 class="text-2xl font-bold text-cyan-400 mb-4">Monitor Peserta (Live)</h2>
+                <h2 class="text-2xl font-bold text-cyan-400 mb-4">Monitor Peserta</h2>
                 <p class="text-gray-400 mb-4">Data akan diperbarui. Refresh halaman untuk data terbaru.</p>
                 
                 {{-- Ini adalah tabel 'participants' terperinci dari controller Anda --}}
@@ -162,7 +162,6 @@
                             <th>Soal Dijawab</th>
                             <th>Benar</th>
                             <th>Salah</th>
-                            <th>Waktu Tersisa (menit)</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -173,7 +172,6 @@
                                 <td>{{ $p['soal_dijawab'] ?? 0 }} / {{ count($questions) }}</td>
                                 <td>{{ $p['jawaban_benar'] ?? 0 }}</td>
                                 <td>{{ $p['jawaban_salah'] ?? 0 }}</td>
-                                <td>{{ $p['waktu_tersisa'] ?? '-' }}</td>
                             </tr>
                         @empty
                             <tr>
@@ -191,7 +189,7 @@
         
             <div class="flex justify-between items-center mb-6">
                 <div>
-                    <h1 class="text-3xl font-bold text-yellow-400">Turnamen Selesai</h1>
+                    <h1 class="text-3xl font-bold text-yellow-400">Turnamen selesai</h1>
                     <p class="text-gray-400 text-xl">{{ $tournament->nama_turnamen }}</p>
                 </div>
                 <a href="{{ route('guru.tournament.index') }}" class="btn-secondary">← Kembali ke Daftar</a>
@@ -213,7 +211,7 @@
                         @forelse ($leaderboard as $index => $item)
                             <tr>
                                 <td>{{ $index + 1 }}</td>
-                                <td>{{ $item['nama'] ?? 'Siswa' }}</td>
+                                <td>{{ isset($item['team_id']) ? $item['nama_tim'] : $item['nama'] }}</td>
                                 <td>{{ $item['skor'] ?? 0 }}</td>
                             </tr>
                         @empty

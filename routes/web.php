@@ -12,7 +12,7 @@ use App\Http\Controllers\TopController;
 use App\Models\Pengguna;
 use App\Models\TurnamenPertanyaan;
 use App\Http\Controllers\LeaderboardController;
-
+use App\Services\UserExpService;
 /*
 |--------------------------------------------------------------------------
 | Landing & Auth
@@ -41,35 +41,24 @@ Route::get('/auth/google/callback', [AuthController::class, 'handleGoogleCallbac
 use Illuminate\Support\Facades\DB;
 
 Route::get('/home', function () {
-    if (!session()->has('pengguna_id')) return redirect()->route('login');
+    if (!session()->has('pengguna_id')) {
+        return redirect()->route('login');
+    }
 
-    $user = Pengguna::find(session('pengguna_id'));
+    $userId = session('pengguna_id');
+    $user = Pengguna::findOrFail($userId);
 
-    // Ambil progres terakhir pengguna
-    $progres = DB::table('progreslevelpengguna')
-        ->where('id_pengguna', $user->id_pengguna)
-        ->orderByDesc('id_progres')
-        ->first();
+    // Ambil EXP dari service (SATU SUMBER)
+    $expData = UserExpService::calculate($userId);
 
-    $expFromProgres = DB::table('progreslevelpengguna')
-        ->where('id_pengguna', $user->id_pengguna)
-        ->sum('exp'); // otomatis menjumlahkan semua baris
-    $expFromUser = $user->total_exp ?? 0;
-    $bintang = DB::table('progreslevelpengguna')
-        ->where('id_pengguna', $user->id_pengguna)
-        ->sum('bintang'); // otomatis menjumlahkan semua baris
+    $exp = $expData['total_exp'];
+    $bintang = $expData['bintang'];
 
-    $expFromTournament = DB::table('pesertaturnamen')
-    ->where('id_pengguna', $user->id_pengguna)
-    ->sum('bonus_exp_didapat');
-
-    $exp = $expFromProgres + $expFromUser + $expFromTournament;
-
-    // Hitung persentase (misal max EXP 1000, max Bintang 20)
+    // Progress bar
     $expPercent = min(100, ($exp / 1000) * 100);
     $starPercent = min(100, ($bintang / 60) * 100);
 
-    // === TOP 5 PLAYER ===
+    // TOP 5 PLAYER (biarkan seperti ini, global leaderboard)
     $topPlayers = DB::table('pengguna')
         ->select(
             'pengguna.id_pengguna',
@@ -78,12 +67,11 @@ Route::get('/home', function () {
             DB::raw('
                 COALESCE(pengguna.total_exp,0) +
                 COALESCE((SELECT SUM(exp) FROM progreslevelpengguna WHERE id_pengguna=pengguna.id_pengguna),0) +
-                COALESCE((SELECT SUM(exp_didapat) FROM riwayatpertandingan WHERE id_pengguna=pengguna.id_pengguna),0) +
                 COALESCE((SELECT SUM(bonus_exp_didapat) FROM pesertaturnamen WHERE id_pengguna=pengguna.id_pengguna),0)
             AS total_exp')
         )
-        ->orderByDesc('total_exp')
         ->where('role', 'student')
+        ->orderByDesc('total_exp')
         ->limit(5)
         ->get();
 
@@ -122,47 +110,31 @@ Route::get('/leaderboard/top100', [LeaderboardController::class, 'top100'])
     ->name('leaderboard.top100');
     
 Route::get('/tournament', function () {
-        // Cek session pengguna
-        if (!session()->has('pengguna_id')) {
-            return redirect()->route('login');
-        }
-    
-        $userId = session('pengguna_id');
-    
-        // Ambil data pengguna
-        $user = Pengguna::find($userId);
-    
-        // Ambil progres EXP & Bintang
-        $progres = DB::table('progreslevelpengguna')
-            ->where('id_pengguna', $userId)
-            ->orderByDesc('id_progres')
-            ->first(); // ambil progres terakhir
-    
-        // Inisialisasi default
-        $exp = 0;
-        $bintang = 0;
-        $expPercent = 0;
-        $starPercent = 0;
-    
-        if ($progres) {
-            $exp = $progres->exp;
-            $bintang = $progres->bintang;
-    
-            // Hitung persentase EXP (max 1000)
-            $expPercent = min(100, ($exp / 1000) * 100);
-    
-            // Hitung persentase bintang (max 20)
-            $starPercent = min(100, ($bintang / 20) * 100);
-        }
-    
-        return view('siswa.tournament', [
-            'username' => session('pengguna_username'),
-            'user' => $user,
-            'exp' => $exp,
-            'bintang' => $bintang,
-            'expPercent' => $expPercent,
-            'starPercent' => $starPercent
-        ]);
+    if (!session()->has('pengguna_id')) {
+        return redirect()->route('login');
+    }
+
+    $userId = session('pengguna_id');
+    $user = Pengguna::findOrFail($userId);
+
+    // 🔥 SATU SUMBER KEBENARAN EXP
+    $expData = UserExpService::calculate($userId);
+
+    $exp = $expData['total_exp'];
+    $bintang = $expData['bintang'];
+
+    // Progress bar
+    $expPercent = min(100, ($exp / 1000) * 100);
+    $starPercent = min(100, ($bintang / 60) * 100);
+
+    return view('siswa.tournament', [
+        'username' => session('pengguna_username'),
+        'user' => $user,
+        'exp' => $exp,
+        'bintang' => $bintang,
+        'expPercent' => $expPercent,
+        'starPercent' => $starPercent,
+    ]);
 })->name('tournament');
     
 /* LOBBY */
@@ -171,6 +143,14 @@ Route::get('/tournament/lobby/{kode}', [SiswaTournamentController::class, 'lobby
 
 Route::get('/tournament/lobby/{kode}/status', [SiswaTournamentController::class, 'lobbyStatus'])
     ->name('tournament.lobby.status');
+
+/* Lobby register */
+/* Search user */
+Route::get('/api/tournament/{id}/search-user', [SiswaTournamentController::class, 'searchUser'])
+->name('tournament.searchUser');
+/* Register turnamen tim */
+Route::post('/tournament/{id}/register-team', [SiswaTournamentController::class, 'registerTeam'])
+    ->name('tournament.registerTeam');
 
 /* MOVE SLOT TEAM */
 Route::post('/tournament/lobby/{kode}/move', [SiswaTournamentController::class, 'moveTeam'])
@@ -211,6 +191,9 @@ Route::get('/tournament/{id}/team-finish-status', [SiswaTournamentController::cl
     ->name('tournament.team-finish-status');
 
 
+Route::get('/tournament/ajax-status/{id}', 
+    [SiswaTournamentController::class, 'ajaxStatus']
+)->name('tournament.ajaxStatus');
 /*
 |--------------------------------------------------------------------------
 | TURNAMEN GURU
@@ -294,7 +277,7 @@ Route::post(
 Route::get('/guru/tournament/{id}/ajax-top3', [TournamentController::class, 'ajaxTop3']);
 
 // Realtime Leaderboard
-Route::get('/siswa/tournament/{id}/ajax-leaderboard', [SiswaController::class, 'ajaxLeaderboard'])
+Route::get('/siswa/tournament/{id}/ajax-leaderboard', [SiswaTournamentController::class, 'ajaxLeaderboard'])
     ->name('ajax-leaderboard');
 
 /*

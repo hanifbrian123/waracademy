@@ -27,7 +27,7 @@ class TournamentIndividuSeeder extends Seeder
             'kode_room' => $kode,
             'dibuat_oleh' => null, // Atau set ID pengguna jika ada
             'level_minimal' => 1,
-            'status' => 'Menunggu',
+            'status' => 'menunggu',
             'mode' => 'solo',
             'max_team_members' => null,
             'durasi_pengerjaan' => 30, // 30 menit

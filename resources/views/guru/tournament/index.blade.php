@@ -36,7 +36,7 @@
         </div>
 
         <div class="table-section">
-            <h3>Turnamen Aktif & Selesai</h3>
+            <h3>Turnamen Aktif & selesai</h3>
             <table>
                 <thead>
                     <tr>
@@ -110,7 +110,7 @@
 
                         if (!Array.isArray(data) || data.length === 0) {
                             tbody.innerHTML = `
-                                <tr>
+                                <tr> 
                                     <td colspan="4" class="text-center text-gray-400">
                                         Belum ada turnamen.
                                     </td>
@@ -125,8 +125,8 @@
                             const pesertaCount = t.peserta_count ?? 0;
                             const maxPeserta = t.max_peserta ?? '-';
 
-                            // status dari DB bisa "Menunggu" / "Berlangsung" / "Selesai"
-                            const rawStatus = (t.status || 'Menunggu').toString().trim();
+                            // status dari DB bisa "menunggu" / "berlangsung" / "selesai"
+                            const rawStatus = (t.status || 'menunggu').toString().trim();
                             const statusLower = rawStatus.toLowerCase();
 
                             let statusClass = 'text-blue-400';

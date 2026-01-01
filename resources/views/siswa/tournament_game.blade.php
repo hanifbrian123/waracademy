@@ -11,8 +11,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Poppins:wght@400;600&display=swap" rel="stylesheet" />
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" />
-
+    
     <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+    
 
     <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
@@ -94,7 +95,148 @@
 </head>
 
 <body class="bg-[#0f1b2e] min-h-screen text-white font-poppins overflow-x-hidden">
-    
+    <script>
+    window.quizController = function (data) {
+        return {
+            // =====================
+            // DATA DARI BACKEND
+            // =====================
+            tournamentId: data.id,
+            questions: data.questions || [],
+            submitQuestionUrl: data.submitQuestionUrl,
+            submitAllUrl: data.submitAllUrl,
+            mode: data.mode || 'solo',
+            endTime: data.endTime,
+            isLeader: data.isLeader,
+
+            // =====================
+            // STATE UI
+            // =====================
+            currentQuestionIndex: 0,
+            answers: {},
+            timerText: '00:00',
+            isFinished: false,
+            showModal: false,
+            timerInterval: null,
+
+            // =====================
+            // COMPUTED
+            // =====================
+            get canSubmit() {
+                // SOLO → boleh submit
+                // TIM → hanya ketua
+                return this.mode !== 'tim' || this.isLeader;
+            },
+
+            get currentQuestion() {
+                return this.questions[this.currentQuestionIndex] || { options: [] };
+            },
+
+            // =====================
+            // INIT
+            // =====================
+            init() {
+                this.startTimer();
+            },
+
+            // =====================
+            // TIMER (PAKAI endTime)
+            // =====================
+            startTimer() {
+                console.log(this.endTime);
+                const end = new Date(new Date(this.endTime).getTime());
+                console.log('Timer mulai', end, typeof end);
+                if (!this.endTime) return;
+                
+                // const end = new Date(this.endTime).getTime();
+
+                this.timerInterval = setInterval(() => {
+                    const now = Date.now();
+                    const diff = Math.max(0, Math.floor((end - now) / 1000));
+
+                    this.timerText = this.formatTime(diff);
+
+                    if (diff <= 0) {
+                        clearInterval(this.timerInterval);
+                        this.onTimeUp();
+                    }
+                }, 1000);
+            },
+
+            onTimeUp() {
+                this.isFinished = true;
+
+                // Disable interaction
+                document.body.classList.add('pointer-events-none');
+
+                // Ketua → auto redirect
+                if (this.canSubmit) {
+                    setTimeout(() => {
+                        window.location.href = `/tournament/leaderboard/${this.tournamentId}`;
+                    }, 1500);
+                }
+            },
+
+
+
+            formatTime(seconds) {
+                const m = Math.floor(seconds / 60);
+                const s = seconds % 60;
+                return `${m}:${s.toString().padStart(2, '0')}`;
+            },
+
+            // =====================
+            // NAVIGASI
+            // =====================
+            selectAnswer(qId, aId) {
+                if (!this.canSubmit) return; // anggota tim tidak boleh
+                this.answers[qId] = aId;
+            },
+
+            nextQuestion() {
+                if (this.currentQuestionIndex < this.questions.length - 1) {
+                    this.currentQuestionIndex++;
+                }
+            },
+
+            prevQuestion() {
+                if (this.currentQuestionIndex > 0) {
+                    this.currentQuestionIndex--;
+                }
+            },
+
+            gotoQuestion(idx) {
+                this.currentQuestionIndex = idx;
+            },
+
+            // =====================
+            // SUBMIT (KETUA / SOLO)
+            // =====================
+            async submitAll() {
+                if (!this.canSubmit) return;
+
+                if (!confirm('Yakin submit jawaban?')) return;
+
+                const res = await fetch(this.submitAllUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+                    },
+                    body: JSON.stringify({ answers: this.answers })
+                });
+
+                if (!res.ok) {
+                    alert('Gagal submit');
+                    return;
+                }
+
+                window.location.href = `/tournament/leaderboard/${this.tournamentId}`;
+            },
+        };
+    }
+    </script>
+
     <div class="fixed inset-0 bg-gradient-to-b from-[#0f1b2e] via-[#243b55] to-[#3b5875] -z-20"></div>
     <img src="/images/war.png" alt="Logo" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 scale-[1.2] md:scale-[1.5] h-[300px] opacity-5 pointer-events-none -z-10 mix-blend-lighten" />
 
@@ -106,9 +248,9 @@
         
         <div class="text-center mb-6 md:mb-8">
             <h1 class="text-2xl md:text-5xl font-blackops tracking-wide
-                       bg-gradient-to-b from-[#e5f2ff] via-[#a3d3fa] to-[#6aa8fa]
-                       bg-clip-text text-transparent 
-                       drop-shadow-[0_0_15px_rgba(70,150,255,0.6)] leading-tight">
+                        bg-gradient-to-b from-[#e5f2ff] via-[#a3d3fa] to-[#6aa8fa]
+                        bg-clip-text text-transparent 
+                        drop-shadow-[0_0_15px_rgba(70,150,255,0.6)] leading-tight">
                 {{ $turnamen->nama_turnamen }}
             </h1>
         </div>
@@ -127,34 +269,28 @@
                 </a>
             </div>
         @else
-
             <script>
                 window.tournamentData = {
                     id: {{ $turnamen->id_turnamen }},
-                    duration: {{ $turnamen->durasi_pengerjaan }},
                     questions: @json(array_values($questions)),
-                    submitQuestionUrl: '{{ route('tournament.submit.question', ['id' => $turnamen->id_turnamen]) }}',
                     submitAllUrl: '{{ route('tournament.submit.all', ['id' => $turnamen->id_turnamen]) }}',
                     mode: '{{ $turnamen->mode }}',
-                    endTime: '{{ optional($turnamen->end_time)->toIso8601String() ?? '' }}',
-                    serverTime: '{{ now()->toIso8601String() }}'
+                    endTime: ('{{ $turnamen->end_time }}'),
+                    isLeader: {{ $isLeader ? 'true' : 'false' }}
                 };
             </script>
-
-            <div x-data="quizController(window.tournamentData.id, window.tournamentData.duration, window.tournamentData.questions, window.tournamentData.submitQuestionUrl, window.tournamentData.submitAllUrl, window.tournamentData.mode)" 
-                 x-init="init()" 
-                 class="flex flex-col flex-1">
-
+            <div x-data="quizController(window.tournamentData)" x-init="init()"
+            class="flex flex-col flex-1">
                 <div class="flex flex-wrap justify-between items-end mb-4 gap-2">
                     <div class="text-xs md:text-sm text-blue-200 bg-blue-900/30 px-3 py-1.5 rounded-full border border-blue-500/30">
                         Mode: <strong class="text-white uppercase tracking-wider">{{ $turnamen->mode === 'tim' ? 'Tim' : 'Solo' }}</strong>
                     </div>
 
-                    <template x-if="mode === 'tim'">
+                    {{-- <template  x-if="canSubmit && mode === 'tim'">
                         <button @click="showModal = true" class="btn-nav text-xs md:text-sm py-1.5 px-3">
                             <i class="fa-solid fa-list-check mr-2"></i> Daftar Soal
                         </button>
-                    </template>
+                    </template> --}}
                 </div>
 
                 <div x-show="!isFinished" x-cloak class="flex-1 flex flex-col">
@@ -168,16 +304,16 @@
                             </div>
                             
                             <div class="flex items-center gap-3">
-                                <template x-if="mode === 'tim'">
+                                {{-- <template x-if="canSubmit && mode === 'tim'">
                                     <div class="hidden md:flex items-center gap-1 text-[10px] text-green-400 bg-green-900/20 px-2 py-1 rounded border border-green-500/20">
                                         <i class="fa-solid fa-users"></i> Shared
                                     </div>
-                                </template>
+                                </template> --}}
 
                                 <div class="flex items-center gap-2 bg-black/40 px-3 py-1 rounded-lg border border-white/10">
                                     <i class="fa-regular fa-clock text-yellow-500 text-sm animate-pulse"></i>
-                                    <div class="text-lg md:text-xl font-blackops text-yellow-400 tracking-widest" x-text="timerText">
-                                        {{ $turnamen->durasi_pengerjaan }}:00
+                                    <div class="text-lg md:text-xl font-blackops text-yellow-400 tracking-widest"
+                                        x-text="timerText">
                                     </div>
                                 </div>
                             </div>
@@ -194,60 +330,17 @@
                                         :class="{ 'selected': answers[currentQuestion.id] == option.id_jawaban }"
                                     >
                                         <div class="w-5 h-5 rounded-full border-2 border-gray-500 flex-shrink-0 mt-0.5 flex items-center justify-center group-hover:border-blue-400"
-                                             :class="answers[currentQuestion.id] == option.id_jawaban ? 'border-white bg-transparent' : ''">
+                                            :class="answers[currentQuestion.id] == option.id_jawaban ? 'border-white bg-transparent' : ''">
                                             <div class="w-2.5 h-2.5 rounded-full bg-white transform scale-0 transition-transform"
-                                                 :class="answers[currentQuestion.id] == option.id_jawaban ? 'scale-100' : ''"></div>
+                                                :class="answers[currentQuestion.id] == option.id_jawaban ? 'scale-100' : ''"></div>
                                         </div>
                                         <span class="text-sm md:text-base leading-snug text-gray-200 group-[.selected]:text-white" x-html="option.teks_jawaban"></span>
                                     </button>
                                 </template>
                             </div>
-
-                            <!-- Tombol submit untuk MODE TIM (submit per-soal) -->
-                            <div class="mt-6" x-show="mode === 'tim'">
-                                <button
-                                    class="btn-nav bg-blue-600 hover:bg-blue-500"
-                                    :disabled="!answers[currentQuestion.id] || submittingQuestion || submittedStatus[currentQuestion.id]"
-                                    @click="submitSingle(currentQuestion.id)"
-                                >
-                                    <template x-if="!submittingQuestion && !submittedStatus[currentQuestion.id]">
-                                        <i class="fa-solid fa-paper-plane mr-2"></i> Submit Jawaban (Tim)
-                                    </template>
-                                    <template x-if="submittingQuestion">
-                                        <i class="fa-solid fa-spinner fa-spin mr-2"></i> Mengirim...
-                                    </template>
-                                    <template x-if="submittedStatus[currentQuestion.id] && !submittingQuestion">
-                                        <i class="fa-solid fa-check mr-2"></i> Sudah Disubmit
-                                    </template>
-                                </button>
-                                <p class="text-sm text-gray-300 mt-2" x-show="submittedStatus[currentQuestion.id]">
-                                    Status: <span class="text-green-300">Sudah disubmit oleh tim</span>
-                                </p>
-                            </div>
                         </div>
 
                         <!-- Navigation -->
-                        <div class="flex justify-between items-center p-4 bg-black/30 border-t border-blue-400/30">
-                            <button @click="prevQuestion" :disabled="currentQuestionIndex === 0" class="btn-nav">
-                                <i class="fa-solid fa-arrow-left mr-2"></i> Sebelumnya
-                            </button>
-
-                            <template x-if="currentQuestionIndex < questions.length - 1">
-                                <button @click="nextQuestion" class="btn-nav">
-                                    Selanjutnya <i class="fa-solid fa-arrow-right ml-2"></i>
-                                </button>
-                            </template>
-
-                            <template x-if="currentQuestionIndex === questions.length - 1">
-                                <!-- Di mode individu: Submit akhir seperti sebelumnya -->
-                                <template x-if="mode !== 'tim'">
-                                    <button @click="submitQuiz" class="btn-nav bg-green-600 border-green-400 hover:bg-green-500">
-                                        <i class="fa-solid fa-check mr-2"></i> Selesai & Kirim
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-
                         <div class="p-4 md:p-6 bg-black/20 border-t border-white/5 flex justify-between items-center gap-2">
                             <button @click="prevQuestion" :disabled="currentQuestionIndex === 0" class="btn-nav flex-1 md:flex-none">
                                 <i class="fa-solid fa-chevron-left md:mr-2"></i> <span class="hidden md:inline">Sebelumnya</span><span class="md:hidden">Prev</span>
@@ -260,33 +353,26 @@
                                     </button>
                                 </template>
 
-                                <template x-if="currentQuestionIndex === questions.length - 1">
-                                    <div>
-                                        <template x-if="mode !== 'tim'">
-                                            <button @click="submitQuiz" class="btn-nav bg-green-600 border-green-500 hover:bg-green-500 shadow-[0_0_15px_rgba(34,197,94,0.4)] w-full md:w-auto">
-                                                <i class="fa-solid fa-flag-checkered mr-2"></i> Selesai
-                                            </button>
-                                        </template>
-                                        <template x-if="mode === 'tim'">
-                                            <button @click="submitAll()" class="btn-nav bg-green-600 border-green-500 hover:bg-green-500 shadow-[0_0_15px_rgba(34,197,94,0.4)] w-full md:w-auto">
-                                                <i class="fa-solid fa-flag-checkered mr-2"></i> Selesai
-                                            </button>
-                                        </template>
-                                    </div>
+                                <template x-if="currentQuestionIndex === questions.length - 1 && canSubmit">
+                                    <button @click="submitAll"
+                                            class="btn-nav bg-green-600 border-green-500 hover:bg-green-500">
+                                        <i class="fa-solid fa-flag-checkered mr-2"></i> Selesai
+                                    </button>
                                 </template>
+
                             </div>
                         </div>
                     </div>
                 </div>
 
                 <div x-show="showModal" x-cloak 
-                     x-transition:enter="transition ease-out duration-300"
-                     x-transition:enter-start="opacity-0 scale-90"
-                     x-transition:enter-end="opacity-100 scale-100"
-                     x-transition:leave="transition ease-in duration-200"
-                     x-transition:leave-start="opacity-100 scale-100"
-                     x-transition:leave-end="opacity-0 scale-90"
-                     class="fixed inset-0 z-50 flex items-center justify-center p-4">
+                        x-transition:enter="transition ease-out duration-300"
+                        x-transition:enter-start="opacity-0 scale-90"
+                        x-transition:enter-end="opacity-100 scale-100"
+                        x-transition:leave="transition ease-in duration-200"
+                        x-transition:leave-start="opacity-100 scale-100"
+                        x-transition:leave-end="opacity-0 scale-90"
+                        class="fixed inset-0 z-50 flex items-center justify-center p-4">
                     
                     <div class="absolute inset-0 modal-backdrop" @click="showModal = false"></div>
 
@@ -299,19 +385,17 @@
                         <div class="p-4 md:p-6 overflow-y-auto custom-scrollbar">
                             <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
                                 <template x-for="(q, idx) in questions" :key="q.id">
-                                    <div class="rounded-lg question-tile relative group overflow-hidden"
-                                         :class="submittedStatus[q.id] ? 'tile-submitted' : 'tile-unsubmitted'"
-                                         @click="gotoQuestion(idx); showModal = false">
+                                    <div class="rounded-lg question-tile relative group overflow-hidden" @click="gotoQuestion(idx); showModal = false">
                                         
-                                        <div class="p-3 text-center">
+                                        {{-- <div class="p-3 text-center">
                                             <div class="text-xs uppercase tracking-wider text-gray-400 mb-1">Soal</div>
                                             <div class="text-xl font-blackops group-hover:text-white transition" 
-                                                 :class="submittedStatus[q.id] ? 'text-blue-200' : 'text-gray-300'" 
-                                                 x-text="idx + 1"></div>
+                                                    :class="submittedStatus[q.id] ? 'text-blue-200' : 'text-gray-300'" 
+                                                    x-text="idx + 1"></div>
                                         </div>
                                         
                                         <div class="absolute bottom-0 left-0 right-0 h-1" 
-                                             :class="submittedStatus[q.id] ? 'bg-blue-400' : 'bg-gray-700'"></div>
+                                                :class="submittedStatus[q.id] ? 'bg-blue-400' : 'bg-gray-700'"></div> --}}
                                     </div>
                                 </template>
                             </div>
@@ -319,9 +403,9 @@
 
                         <div class="p-4 border-t border-white/10 bg-[#1e293b] flex justify-end gap-3">
                             <button class="btn-nav text-gray-300 hover:text-white" @click="showModal = false">Tutup</button>
-                            <button class="btn-nav bg-green-600 border-green-500 hover:bg-green-500" @click="submitAll()">
+                            {{-- <button class="btn-nav bg-green-600 border-green-500 hover:bg-green-500" @click="submitAll()">
                                 <i class="fa-solid fa-check-double mr-2"></i> Kirim Semua
-                            </button>
+                            </button> --}}
                         </div>
                     </div>
                 </div>
@@ -331,7 +415,7 @@
     </div>
 
     <div x-data="{ showSetting: false, volume: 0.5, muted: false }" 
-         x-init="(() => {
+        x-init="(() => {
             const savedVol = localStorage.getItem('volume');
             const savedMute = localStorage.getItem('muted');
             const audio = document.getElementById('bgMusic');
@@ -348,12 +432,12 @@
                 window.addEventListener('click', unlock, { once: true });
                 window.addEventListener('touchstart', unlock, { once: true });
             }
-         })()"
-         class="fixed left-4 bottom-4 z-40">
+        })()"
+        class="fixed left-4 bottom-4 z-40">
 
         <div class="relative">
             <div x-show="showSetting" @click.away="showSetting = false" x-transition 
-                 class="absolute bottom-full left-0 mb-3 w-64 bg-[#1e293b] text-white rounded-xl shadow-2xl border border-gray-600 p-4 text-sm">
+                class="absolute bottom-full left-0 mb-3 w-64 bg-[#1e293b] text-white rounded-xl shadow-2xl border border-gray-600 p-4 text-sm">
                 <h3 class="font-semibold text-gray-300 mb-3 border-b border-gray-600 pb-2">Pengaturan Suara</h3>
                 <div class="flex justify-between items-center mb-4">
                     <span class="text-xs uppercase tracking-wide text-gray-400">Background Music</span>
@@ -361,12 +445,12 @@
                             class="w-10 h-5 rounded-full relative transition-colors duration-300"
                             :class="muted ? 'bg-gray-600' : 'bg-green-500'">
                         <div class="w-3 h-3 bg-white rounded-full absolute top-1 transition-all duration-300"
-                             :class="muted ? 'left-1' : 'left-6'"></div>
+                            :class="muted ? 'left-1' : 'left-6'"></div>
                     </button>
                 </div>
                 <input type="range" min="0" max="1" step="0.01" x-model="volume" 
-                       @input="const audio = document.getElementById('bgMusic'); if (audio) { audio.volume = volume; } localStorage.setItem('volume', volume);" 
-                       class="w-full h-1 bg-gray-600 rounded-lg appearance-none cursor-pointer accent-blue-500">
+                    @input="const audio = document.getElementById('bgMusic'); if (audio) { audio.volume = volume; } localStorage.setItem('volume', volume);" 
+                    class="w-full h-1 bg-gray-600 rounded-lg appearance-none cursor-pointer accent-blue-500">
             </div>
 
             <button @click="showSetting = !showSetting" class="w-10 h-10 bg-black/50 border border-white/20 rounded-full text-white shadow-lg hover:bg-blue-600 hover:border-blue-400 transition flex items-center justify-center backdrop-blur-sm">
@@ -375,304 +459,5 @@
         </div>
     </div>
 
-    <script>
-        function quizController(tournamentId, duration, questions, submitQuestionUrl, submitAllUrl, mode) {
-            return {
-                tournamentId: tournamentId,
-                duration: duration,
-                questions: questions || [],
-                submitQuestionUrl: submitQuestionUrl,
-                submitAllUrl: submitAllUrl,
-                mode: mode || 'solo',
-                currentQuestionIndex: 0,
-                answers: {},
-                timer: (duration || 0) * 60,
-                isFinished: false,
-                showModal: false,
-                submittingQuestion: false,
-                submittedStatus: {}, // { question_id: true/false }
-                submittedCount: 0, // Counter to force reactivity
-                isAutoSubmitting: false, // Flag to indicate auto-submit on timeout
-
-                init() {
-                    this.questions.forEach(q => { this.submittedStatus[q.id] = false; });
-
-                    // Compute timer based on server-provided endTime when available so refresh doesn't reset timer
-                    try {
-                        if (window.tournamentData && window.tournamentData.endTime) {
-                            const serverTimeMs = Date.parse(window.tournamentData.serverTime);
-                            const endTimeMs = Date.parse(window.tournamentData.endTime);
-                            const nowMs = Date.now();
-
-                            // total remaining (seconds) from the server snapshot, minus seconds elapsed on client since that snapshot
-                            const totalRemainingFromServer = Math.max(0, Math.floor((endTimeMs - serverTimeMs) / 1000));
-                            const elapsedSinceServer = Math.max(0, Math.floor((nowMs - serverTimeMs) / 1000));
-                            const remaining = Math.max(0, totalRemainingFromServer - elapsedSinceServer);
-                            this.timer = remaining;
-                        } else {
-                            this.timer = (this.duration || 0) * 60;
-                        }
-                    } catch (e) {
-                        this.timer = (this.duration || 0) * 60;
-                    }
-
-                    // try to start timer automatically
-                    this.startTimer();
-
-                    // For mode TIM: start polling team submission status every 2 seconds
-                    if (this.mode === 'tim' && window.tournamentData) {
-                        this.startPollingTeamStatus();
-                        this.startPollingTeamFinish();
-                    }
-
-                    // expose for debug if needed
-                    console.log('quizController init', { duration: this.duration, mode: this.mode, totalQ: this.questions.length, timer: this.timer });
-                },
-                get currentQuestion() {
-                    return this.questions[this.currentQuestionIndex] || { options: [] };
-                },
-                get timerText() {
-                    const minutes = Math.floor(this.timer / 60);
-                    const seconds = this.timer % 60;
-                    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-                },
-                startTimer() {
-                    if (!this.timer || this.timer <= 0) return;
-                    const that = this;
-                    this._interval = setInterval(() => {
-                        if (that.timer > 0) that.timer--;
-                        else {
-                            clearInterval(that._interval);
-                            that.submitQuiz();
-                        }
-                    }, 1000);
-                },
-                selectAnswer(questionId, answerId) {
-                    this.answers[questionId] = answerId;
-                },
-                nextQuestion() {
-                    if (this.currentQuestionIndex < this.questions.length - 1) this.currentQuestionIndex++;
-                },
-                prevQuestion() {
-                    if (this.currentQuestionIndex > 0) this.currentQuestionIndex--;
-                },
-                gotoQuestion(idx) {
-                    if (idx >= 0 && idx < this.questions.length) this.currentQuestionIndex = idx;
-                },
-                async submitSingle(questionId) {
-                    // Mode TIM: kirim jawaban untuk satu soal segera ke server
-                    if (!this.answers[questionId]) {
-                        alert('Pilih jawaban terlebih dahulu.');
-                        return;
-                    }
-
-                    // Jangan kirim ulang jika sudah disubmit
-                    if (this.submittedStatus[questionId]) {
-                        console.log('Question already submitted:', questionId);
-                        return;
-                    }
-
-                    this.submittingQuestion = true;
-                    try {
-                        const payload = { single: true, id_pertanyaan_turnamen: questionId, chosen_option: this.answers[questionId], time_taken: (this.duration * 60) - this.timer };
-                        const res = await fetch(this.submitQuestionUrl, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'), 'Accept': 'application/json' },
-                            body: JSON.stringify(payload)
-                        });
-                        if (!res.ok) throw new Error('Gagal submit');
-                        this.submittedStatus[questionId] = true;
-                        this.submittedCount++; // Force reactivity update
-                        // optional: show toast / visual feedback
-                        console.log('Submitted single question', questionId);
-
-                    } catch (e) {
-                        console.error('submitSingle error', e);
-                        alert('Error: tidak dapat mengirim jawaban.');
-                        this.submittingQuestion = false;
-                    }
-                },
-
-                startPollingTeamStatus() {
-                    // Poll server every 2 seconds to get submitted questions for entire team
-                    // This ensures all team members see the same submitted status
-                    const that = this;
-                    if (this._pollingInterval) clearInterval(this._pollingInterval);
-
-                    this._pollingInterval = setInterval(() => {
-                        // Extract tournament ID from URL path: /tournament/start/{id}
-                        const pathParts = window.location.pathname.split('/').filter(p => p);
-                        // pathParts = ['tournament', 'start', '{id}']
-                        const tournamentId = pathParts[pathParts.length - 1];
-                        
-                        if (!tournamentId) {
-                            console.warn('Could not extract tournament ID from URL');
-                            return;
-                        }
-
-                        fetch(`/tournament/${tournamentId}/team-submission-status`, {
-                            method: 'GET',
-                            headers: {
-                                'Accept': 'application/json',
-                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
-                            }
-                        })
-                        .then(res => res.json())
-                        .then(data => {
-                            if (data && Array.isArray(data.submitted_ids)) {
-                                // Update submitted status for all submitted questions
-                                let hasChanges = false;
-                                data.submitted_ids.forEach(qid => {
-                                    if (!that.submittedStatus[qid]) {
-                                        that.submittedStatus[qid] = true;
-                                        hasChanges = true;
-                                    }
-                                });
-                                
-                                // Force Alpine to update UI if there are changes
-                                if (hasChanges) {
-                                    // Increment counter to trigger Alpine reactivity
-                                    that.submittedCount++;
-                                    console.log('Team submission status updated:', data.submitted_ids, 'Count:', that.submittedCount);
-                                }
-                            }
-                        })
-                        .catch(err => console.warn('Team status polling error:', err));
-                    }, 2000); // Poll every 2 seconds
-                },
-
-                startPollingTeamFinish() {
-                    // Poll server every 2 seconds to check if team has finished
-                    // When ANY team member submits all, redirect all members to leaderboard
-                    const that = this;
-                    if (this._finishPollingInterval) clearInterval(this._finishPollingInterval);
-
-                    this._finishPollingInterval = setInterval(() => {
-                        // Extract tournament ID from URL path: /tournament/start/{id}
-                        const pathParts = window.location.pathname.split('/').filter(p => p);
-                        const tournamentId = pathParts[pathParts.length - 1];
-                        
-                        if (!tournamentId) {
-                            console.warn('Could not extract tournament ID from URL');
-                            return;
-                        }
-
-                        fetch(`/tournament/${tournamentId}/team-finish-status`, {
-                            method: 'GET',
-                            headers: {
-                                'Accept': 'application/json',
-                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
-                            }
-                        })
-                        .then(res => res.json())
-                        .then(data => {
-                            // If team has finished (one member submitted), redirect all to leaderboard
-                            if (data && data.finished && data.team_finished) {
-                                console.log('Team has finished, redirecting to leaderboard...');
-                                clearInterval(that._finishPollingInterval);
-                                // Redirect to leaderboard with tournament ID
-                                window.location.href = `/tournament/leaderboard/${tournamentId}`;
-                            }
-                        })
-                        .catch(err => console.warn('Team finish polling error:', err));
-                    }, 2000); // Poll every 2 seconds
-                },
-
-                async submitAll(isAutoSubmit = false) {
-                    // Submit semua jawaban yang ada (untuk mode tim jika ingin submit final),
-                    // atau bisa dipakai sebagai convenience: kirim semua yang sudah terpilih.
-                    const answersToSend = this.answers;
-
-                    // Show confirmation alert if manually triggered (not auto-submit on timeout)
-                    if (!isAutoSubmit) {
-                        if (!confirm('Apakah yakin submit all?')) return;
-                    }
-
-                    // Mark as auto-submitting to prevent user interaction during timeout
-                    if (isAutoSubmit) {
-                        this.isAutoSubmitting = true;
-                    }
-
-                    try {
-                        const payload = { single: false, answers: this.answers, time_taken: (this.duration * 60) - this.timer };
-                        const res = await fetch(this.submitAllUrl, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'), 'Accept': 'application/json' },
-                            body: JSON.stringify(payload)
-                        });
-
-                        if (!res.ok) {
-                            const err = await res.json().catch(()=>({ message: 'Unknown error' }));
-                            if (!isAutoSubmit) {
-                                alert('Gagal submit all: ' + (err.message || res.statusText));
-                            }
-                            console.error('submitAll error:', err);
-                            return;
-                        }
-
-                        // If server redirects or returns JSON success
-                        const data = await res.json().catch(()=>null);
-                        console.log('Submit all response', data);
-                        // Mark all sent questions as submitted (best-effort)
-                        Object.keys(this.answers).forEach(qid => this.submittedStatus[qid] = true);
-
-                        // Extract tournament ID from current URL or use data if provided
-                        const tournamentId = this.extractTournamentId();
-                        
-                        // Redirect to leaderboard with tournament ID
-                        window.location.href = `/tournament/leaderboard/${tournamentId}`;
-                    } catch (e) {
-                        console.error('submitAll error', e);
-                        if (!isAutoSubmit) {
-                            alert('Gagal mengirim semua jawaban.');
-                        }
-                    }
-                },
-                submitQuiz() {
-                    this.submitSolo();
-                },
-                async submitSolo() {
-                    let pesertaId = null;
-
-                    for (const qId in this.answers) {
-                        const response = await fetch(this.submitQuestionUrl, {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
-                                'Accept': 'application/json'
-                            },
-                            body: JSON.stringify({
-                                id_pertanyaan_turnamen: qId,
-                                chosen_option: this.answers[qId]
-                            })
-                        });
-
-                        const data = await response.json();
-
-                        // Ambil peserta_id dari response backend
-                        if (!pesertaId && data.peserta_id) {
-                            pesertaId = data.peserta_id;
-                        }
-                    }
-
-                    if (!pesertaId) {
-                        alert("Peserta ID tidak ditemukan!");
-                        return;
-                    }
-
-                    await fetch(`/tournament/finish/${pesertaId}`, {
-                        method: "POST",
-                        headers: {
-                            "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]').getAttribute("content"),
-                            "Accept": "application/json",
-                        }
-                    });
-
-                    window.location.href = `/tournament/leaderboard/${this.tournamentId}`;
-                }
-            };
-        }
-    </script>
 </body>
 </html>

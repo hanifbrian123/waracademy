@@ -332,7 +332,7 @@ window.addEventListener("DOMContentLoaded", () => {
         card.onclick = () => window.location.href = `/level/${levelNum}`;
     } else {
         cardClasses += "bg-slate-800/60 border-slate-600/30 opacity-60 cursor-not-allowed grayscale";
-        card.onclick = () => alert('Level ini masih terkunci! Selesaikan level sebelumnya dulu.');
+        card.onclick = () => alert('Level ini masih terkunci! selesaikan level sebelumnya dulu.');
     }
     card.className = cardClasses;
 

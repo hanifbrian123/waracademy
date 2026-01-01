@@ -470,8 +470,10 @@
             const text = await res.text();
             let data;
             try { data = JSON.parse(text); } catch(e) { data = { raw: text }; }
-
+            console.log(data.redirect_url, data);
             if (res.ok && data.redirect_url) {
+              
+              
               window.location.href = data.redirect_url;
               return;
             }

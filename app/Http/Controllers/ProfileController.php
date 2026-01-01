@@ -25,19 +25,28 @@ class ProfileController extends Controller
 
         $id = $user->id_pengguna;
 
-        // Exp dari tabel progreslevelpengguna
+        // EXP dari Level (tabel progresslevel pengguna)
         $expFromProgres = ProgresLevelUser::where('id_pengguna', $id)->sum('exp');
 
-        // Exp dari riwayatpertandingan (table name: riwayatpertandingan)
-        $expFromRiwayat = DB::table('riwayatpertandingan')
-            ->where('id_pengguna', $id)
-            ->sum('exp_didapat');
+        // EXP dari Turnamen SOLO (anggota_tim_turnamen, diambil dari: tim_turnaman->pesertaturnamen)
+        $expFromTournamentSolo = DB::table('pesertaturnamen')
+        ->join('turnamen', 'pesertaturnamen.id_turnamen', '=', 'turnamen.id_turnamen')
+        ->where('pesertaturnamen.id_pengguna', $id)
+        ->where('turnamen.mode', 'solo')
+        ->sum('pesertaturnamen.bonus_exp_didapat');
+        
+        // EXP dari Turnamen TIM (melalui anggota_tim_turnamen, diambil dari: tim_turnaman->pesertaturnamen)
+        $expFromTournamentTim = DB::table('anggota_tim_turnamen as att')
+        ->join('tim_turnamen as tt', 'att.id_tim', '=', 'tt.id_tim')
+        ->join('pesertaturnamen as pt', function ($join) {
+            $join->on('pt.team_id', '=', 'tt.id_tim');
+        })
+        ->join('turnamen as t', 'pt.id_turnamen', '=', 't.id_turnamen')
+        ->where('att.id_pengguna', $id)
+        ->where('t.mode', 'tim')
+        ->sum('pt.bonus_exp_didapat');
 
-        $expFromTournament = DB::table('pesertaturnamen')
-            ->where('id_pengguna', $user->id_pengguna)
-            ->sum('bonus_exp_didapat');
-
-        $totalExp = ($user->total_exp ?? 0) + (int)$expFromProgres + (int)$expFromRiwayat + (int)$expFromTournament;
+        $totalExp = (int) $expFromProgres + (int) $expFromTournamentTim + (int) $expFromTournamentSolo;
 
         // Total bintang: ambil max bintang per level lalu jumlahkan
         $bintangPerLevel = DB::table('progreslevelpengguna')
@@ -57,42 +66,64 @@ class ProfileController extends Controller
             ->orderBy('id_level')
             ->get();
 
-        // Riwayat turnamen
-        $riwayatTurnamen = PesertaTurnamen::with('turnamen')
-            ->where('id_pengguna', $id)
+
+        // riwayat turnamen
+        $riwayatSolo = DB::table('pesertaturnamen as pt')
+            ->join('turnamen as t', 'pt.id_turnamen', '=', 't.id_turnamen')
+            ->where('pt.id_pengguna', $id)
+            ->where('t.mode', 'solo')
+            ->select([
+                'pt.id_peserta',
+                'pt.id_turnamen',
+                'pt.skor_akhir',
+                'pt.bonus_exp_didapat',
+                'pt.updated_at',
+                DB::raw('NULL as team_id'),
+                DB::raw("'solo' as mode"),
+                't.nama_turnamen',
+            ]);
+
+        $riwayatTim = DB::table('anggota_tim_turnamen as att')
+        ->join('tim_turnamen as tt', 'att.id_tim', '=', 'tt.id_tim')
+        ->join('pesertaturnamen as pt', 'pt.team_id', '=', 'tt.id_tim')
+        ->join('turnamen as t', 'pt.id_turnamen', '=', 't.id_turnamen')
+        ->where('att.id_pengguna', $id)
+        ->where('t.mode', 'tim')
+        ->select([
+            'pt.id_peserta',
+            'pt.id_turnamen',
+            'pt.skor_akhir',
+            'pt.bonus_exp_didapat',
+            'pt.updated_at',
+            'tt.id_tim as team_id',
+            DB::raw("'tim' as mode"),
+            't.nama_turnamen',
+        ]);
+
+        $riwayatTurnamen = $riwayatSolo
+            ->unionAll($riwayatTim)
+            ->orderByDesc('updated_at')
             ->get();
 
-        // Hitung peringkat untuk tiap riwayat turnamen
-        // Untuk setiap peserta, ambil daftar peserta turnamen yang sama
-        // diurutkan berdasarkan skor_akhir desc, updated_at asc, lalu temukan indeksnya.
         foreach ($riwayatTurnamen as $rt) {
-            try {
-                $participantsOrdered = DB::table('pesertaturnamen')
-                    ->where('id_turnamen', $rt->id_turnamen)
-                    ->orderByDesc('skor_akhir')
-                    ->orderBy('updated_at', 'asc')
-                    ->pluck('id_peserta')
-                    ->toArray();
 
-                // Temukan posisi peserta ini
-                $pos = array_search($rt->id_peserta, $participantsOrdered, true);
-                if ($pos === false) {
-                    $rt->peringkat = null;
-                    $rt->total_participants = count($participantsOrdered);
-                } else {
-                    $rt->peringkat = $pos + 1; // array index -> rank
-                    $rt->total_participants = count($participantsOrdered);
-                    $rt->bonus_exp_didapat = $rt->bonus_exp_didapat ?? DB::table('pesertaturnamen')
-                    ->where('id_peserta', $rt->id_peserta)
-                    ->value('bonus_exp_didapat') ?? 0;
-                }
-            } catch (\Exception $e) {
-                // Jika terjadi error (mis. kolom tidak ada), biarkan peringkat null
-                $rt->peringkat = null;
-            }
+            $participantsOrdered = DB::table('pesertaturnamen')
+                ->where('id_turnamen', $rt->id_turnamen)
+                ->orderByDesc('skor_akhir')
+                ->orderBy('updated_at', 'asc')
+                ->pluck('id_peserta')
+                ->toArray();
+
+            $pos = array_search($rt->id_peserta, $participantsOrdered, true);
+
+            $rt->peringkat = $pos === false ? null : $pos + 1;
+            $rt->total_participants = count($participantsOrdered);
+            $rt->bonus_exp_didapat = $rt->bonus_exp_didapat ?? 0;
         }
 
+
         $jumlahTurnamen = $riwayatTurnamen->count();
+
 
         // Daftar avatar statis (sesuaikan dengan file di public/avatars)
         $availableAvatars = [

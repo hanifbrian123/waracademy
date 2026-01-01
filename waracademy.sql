@@ -2424,7 +2424,7 @@ CREATE TABLE `turnamen` (
   `kode_room` varchar(10) NOT NULL,
   `dibuat_oleh` int(11) DEFAULT NULL,
   `level_minimal` int(11) DEFAULT 20,
-  `status` varchar(50) NOT NULL DEFAULT 'Menunggu',
+  `status` varchar(50) NOT NULL DEFAULT 'menunggu',
   `tanggal_pelaksanaan` datetime DEFAULT NULL,
   `durasi_pengerjaan` int(11) DEFAULT 45,
   `max_peserta` int(11) DEFAULT 30,
@@ -2439,9 +2439,9 @@ CREATE TABLE `turnamen` (
 --
 
 INSERT INTO `turnamen` (`id_turnamen`, `nama_turnamen`, `kode_room`, `dibuat_oleh`, `level_minimal`, `status`, `tanggal_pelaksanaan`, `durasi_pengerjaan`, `max_peserta`, `deskripsi`, `bonus_exp`, `created_at`, `updated_at`) VALUES
-(2, 'k', 'OBJKY', 12, 20, 'Menunggu', '2025-11-15 06:29:06', 45, 30, 'm', 500, '2025-11-14 23:29:39', '2025-11-14 23:29:39'),
-(3, 'ujian matematika', 'MCTOI0', 9, 1, 'Menunggu', '2025-11-09 00:49:00', 45, 30, 'snakjdnkjn', 500, '2025-11-08 10:53:16', '2025-11-09 05:40:21'),
-(10, 'k', 'K2HPBQ', 12, 20, 'Menunggu', '2025-11-15 06:47:00', 45, 30, 'k', 500, '2025-11-14 16:48:07', '2025-11-14 16:48:07');
+(2, 'k', 'OBJKY', 12, 20, 'menunggu', '2025-11-15 06:29:06', 45, 30, 'm', 500, '2025-11-14 23:29:39', '2025-11-14 23:29:39'),
+(3, 'ujian matematika', 'MCTOI0', 9, 1, 'menunggu', '2025-11-09 00:49:00', 45, 30, 'snakjdnkjn', 500, '2025-11-08 10:53:16', '2025-11-09 05:40:21'),
+(10, 'k', 'K2HPBQ', 12, 20, 'menunggu', '2025-11-15 06:47:00', 45, 30, 'k', 500, '2025-11-14 16:48:07', '2025-11-14 16:48:07');
 
 -- --------------------------------------------------------
 

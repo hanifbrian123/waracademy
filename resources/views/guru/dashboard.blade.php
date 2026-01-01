@@ -152,9 +152,9 @@
                             </td>
 
                             <td>
-                                @if($t->status === 'Sedang Berlangsung')
+                                @if($t->status === 'Sedang berlangsung')
                                     <span class="text-green-400">{{ $t->status }}</span>
-                                @elseif($t->status === 'Selesai')
+                                @elseif($t->status === 'selesai')
                                     <span class="text-yellow-400">{{ $t->status }}</span>
                                 @else
                                     <span class="text-blue-400">{{ $t->status }}</span>

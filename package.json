@@ -15,6 +15,8 @@
         "vite": "^7.0.7"
     },
     "dependencies": {
-        "lottie-web": "^5.13.0"
+        "laravel-echo": "^2.2.7",
+        "lottie-web": "^5.13.0",
+        "pusher-js": "^8.4.0"
     }
 }

@@ -268,7 +268,7 @@
                     </thead>
 
                     {{-- MODE REFRESH OTOMATIS --}}
-                    @if($turnamen->status === 'Berlangsung')
+                    @if($turnamen->status === 'berlangsung')
                     <tbody x-data="leaderboardController" x-init="startAutoRefresh()" class="bg-[#1c2a3a]/50 text-sm md:text-base">
                         <template x-for="(entry, index) in leaderboard" :key="entry.id || index">
                             <tr :class="entry.is_me 
@@ -338,7 +338,7 @@
                 </table>
             </div>
 
-            @if($turnamen->status === 'Berlangsung')
+            @if($turnamen->status === 'berlangsung')
             <div class="mt-4 flex items-center justify-center gap-2 text-xs md:text-sm text-blue-300 animate-pulse">
                 <div class="w-2 h-2 bg-green-400 rounded-full"></div>
                 Live Update setiap 5 detik
@@ -348,7 +348,7 @@
     </div>
 
     {{-- SCRIPT AUTO REFRESH --}}
-    @if($turnamen->status === 'Berlangsung')
+    @if($turnamen->status === 'berlangsung')
     <script>
         function leaderboardController() {
             return {

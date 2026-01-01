@@ -40,7 +40,7 @@
 
   <!-- Logo latar -->
   <img 
-  src="/images/war.png" 
+  src="./images/war.png" 
   alt="Logo" 
   class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-5 pointer-events-none z-0 mix-blend-lighten max-h-[70vh] md:max-h-[300px]"
 >

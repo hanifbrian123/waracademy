@@ -71,7 +71,7 @@
 
   <canvas id="particles" class="fixed inset-0 z-0 pointer-events-none"></canvas>
 
-  <img src="/images/war.png" alt="Logo" 
+  <img src="./images/war.png" alt="Logo" 
      style="
         position: fixed;
         top: 50%; left: 50%;

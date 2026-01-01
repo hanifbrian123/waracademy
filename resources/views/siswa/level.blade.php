@@ -162,7 +162,7 @@ window.addEventListener("DOMContentLoaded", () => {
     <source src="/audio/sound.mp3" type="audio/mpeg">
 </audio>
   <canvas id="particles" class="fixed inset-0 z-0 pointer-events-none"></canvas>
-  <img src="/images/war.png" alt="Logo"
+  <img src="./images/war.png" alt="Logo"
        style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) scale(1.5);
               height:300px;opacity:0.05;pointer-events:none;z-index:0;mix-blend-mode:lighten;">
 

@@ -238,7 +238,7 @@
     </script>
 
     <div class="fixed inset-0 bg-gradient-to-b from-[#0f1b2e] via-[#243b55] to-[#3b5875] -z-20"></div>
-    <img src="/images/war.png" alt="Logo" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 scale-[1.2] md:scale-[1.5] h-[300px] opacity-5 pointer-events-none -z-10 mix-blend-lighten" />
+    <img src="./images/war.png" alt="Logo" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 scale-[1.2] md:scale-[1.5] h-[300px] opacity-5 pointer-events-none -z-10 mix-blend-lighten" />
 
     <audio id="bgMusic" loop>
         <source src="/audio/sound.mp3" type="audio/mpeg" />

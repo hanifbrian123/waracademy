@@ -87,7 +87,7 @@
   <canvas id="particles" class="absolute inset-0 z-0"></canvas>
 
   <!-- LOGO TRANSPARAN -->
-  <img src="/images/war.png" alt="Logo" 
+  <img src="./images/war.png" alt="Logo" 
        class="absolute opacity-20 scale-150 animate-fadeIn" 
        style="top: 50%; left: 50%; transform: translate(-50%, -50%); width: auto; height: 500px;">
 

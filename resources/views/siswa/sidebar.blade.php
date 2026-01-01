@@ -35,7 +35,7 @@
   >
     <!-- Header Sidebar -->
     <div class="flex items-center space-x-3 border-b border-white/10 pb-3">
-      <img src="/images/war.png" class="w-10 h-10 opacity-80" alt="Logo">
+      <img src="./images/war.png" class="w-10 h-10 opacity-80" alt="Logo">
       <h2 class="font-blackops text-xl bg-gradient-to-b from-[#dce6f2] via-[#a3d3fa] to-[#6aa8fa] bg-clip-text text-transparent">WarAcademy</h2>
     </div>
 

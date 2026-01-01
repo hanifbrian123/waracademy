@@ -11,7 +11,7 @@
         <style>
             body {
                 font-family: 'Poppins', sans-serif;
-                background-image: url('/images/tournament.png');
+                background-image: url('./images/tournament.png');
                 /* Pastikan path ini benar */
                 background-size: cover;
                 background-position: center;
@@ -292,7 +292,7 @@
                                 <div class="flex flex-col items-center w-20">
                                     <div
                                         class="w-20 h-20 rounded-full border-2 border-cyan-400 flex items-center justify-center overflow-hidden bg-gray-800">
-                                        <img :src="'/avatars/' + (p.avatar_url ?? 'cat.png')" :alt="p.username" class="w-full h-full object-cover">
+                                        <img :src="'./avatars/' + (p.avatar_url ?? 'cat.png')" :alt="p.username" class="w-full h-full object-cover">
                                 </div>
                                     <p class="text-sm text-gray-300 mt-2 truncate w-full text-center" x-text="p.username"></p>
                             </div>

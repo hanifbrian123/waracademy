@@ -26,7 +26,7 @@
 </head>
 
 <body class="relative font-poppins min-h-screen flex flex-col text-white overflow-x-hidden select-none bg-[#0f1b2e]"
-  style="background-image: url('/images/tournament.png');
+  style="background-image: url('./images/tournament.png');
          background-size: cover;
          background-position: center;
          background-repeat: no-repeat;

@@ -116,7 +116,7 @@
     <canvas id="particles" class="fixed inset-0 z-0 pointer-events-none"></canvas>
 
     <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-0 overflow-hidden">
-        <img src="/images/war.png" alt="Logo" 
+        <img src="./images/war.png" alt="Logo" 
            class="opacity-10 animate-fadeIn w-64 md:w-auto md:h-[500px] object-contain">
     </div>
 
